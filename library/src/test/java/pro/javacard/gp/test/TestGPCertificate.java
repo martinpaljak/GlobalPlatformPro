@@ -56,7 +56,7 @@ public class TestGPCertificate {
         Assert.assertTrue(cert.imageNumber().isEmpty());
         Assert.assertTrue(cert.discretionary().isEmpty());
         Assert.assertTrue(cert.authorizations().isEmpty());
-        Assert.assertEquals(GPCurve.forKey(cert.publicKey()).orElseThrow(), GPCurve.secp256r1);
+        Assert.assertEquals(GPCurve.of(cert.publicKey()), GPCurve.secp256r1);
         // Every field in the order it was encoded, tags this class does not model included
         Assert.assertEquals(cert.fields().stream().map(f -> f.tag().toHex()).toList(),
                 List.of("[93]", "[42]", "[5F20]", "[95]", "[5F25]", "[5F24]", "[7F49]", "[5F37]"));
@@ -151,14 +151,12 @@ public class TestGPCertificate {
         Assert.assertTrue(GPCurve.forName("secp192r1").isEmpty());
         Assert.assertTrue(GPCurve.forName("nonsense").isEmpty());
 
-        // A key on the command line: a point with or without the curve, and a private key that derives its own
         final var point = HexUtils.hex2bin(CA_POINT);
         Assert.assertEquals(GPCurve.secp256r1.encodePoint(GPCurve.secp256r1.toPublicKey(point)), point);
-        Assert.assertEquals(GPCurve.secp256r1.encodePoint((ECPublicKey) GPCurve.keys("secp256r1:" + CA_POINT).orElseThrow().getPublic()), point);
-        Assert.assertEquals(GPCurve.secp256r1.encodePoint((ECPublicKey) GPCurve.keys(CA_POINT).orElseThrow().getPublic()), point);
+        Assert.assertEquals(GPCurve.secp256r1.encodePoint((ECPublicKey) GPCurve.keys(GPCurve.secp256r1, point).getPublic()), point);
         final var generated = keypair("secp256r1");
-        final var scalar = "secp256r1:%064x".formatted(((ECPrivateKey) generated.getPrivate()).getS());
-        Assert.assertEquals(GPCurve.secp256r1.encodePoint((ECPublicKey) GPCurve.keys(scalar).orElseThrow().getPublic()),
+        final var scalar = HexUtils.hex2bin("%064x".formatted(((ECPrivateKey) generated.getPrivate()).getS()));
+        Assert.assertEquals(GPCurve.secp256r1.encodePoint((ECPublicKey) GPCurve.keys(GPCurve.secp256r1, scalar).getPublic()),
                 GPCurve.secp256r1.encodePoint((ECPublicKey) generated.getPublic()));
     }
 
@@ -209,13 +207,8 @@ public class TestGPCertificate {
         Assert.assertThrows(IllegalArgumentException.class,
                 () -> GPCurve.secp256r1.toPublicKey(HexUtils.hex2bin("02" + CA_POINT.substring(2, 66))));
         Assert.assertThrows(IllegalArgumentException.class, () -> GPCurve.secp256r1.toPublicKey(HexUtils.hex2bin("00")));
-        // A named curve makes the value a key or an error, a bare value may be something else entirely
-        Assert.assertThrows(IllegalArgumentException.class, () -> GPCurve.keys("secp256r1:1234"));
-        Assert.assertThrows(IllegalArgumentException.class, () -> GPCurve.keys("secp256r1:" + "00".repeat(32)));
-        Assert.assertTrue(GPCurve.keys("aes:00112233445566778899AABBCCDDEEFF").isEmpty());
-        Assert.assertTrue(GPCurve.keys("00112233445566778899AABBCCDDEEFF").isEmpty());
-        Assert.assertTrue(GPCurve.keys("/not/a/curve:00").isEmpty());
-        Assert.assertTrue(GPCurve.keys("nonsense").isEmpty());
+        Assert.assertThrows(IllegalArgumentException.class, () -> GPCurve.keys(GPCurve.secp256r1, HexUtils.hex2bin("1234")));
+        Assert.assertThrows(IllegalArgumentException.class, () -> GPCurve.keys(GPCurve.secp256r1, new byte[32]));
 
         // Both '53' and '73' discretionary data
         final var both = GPCertificate.builder().serial(HexUtils.hex2bin("01")).ca(HexUtils.hex2bin("02"))

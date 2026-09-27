@@ -4,11 +4,14 @@
 package pro.javacard.gptool;
 
 import apdu4j.core.HexUtils;
+import joptsimple.OptionException;
+import joptsimple.ValueConversionException;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import pro.javacard.gp.GPCardKeys;
 import pro.javacard.gp.GPCrypto;
 import pro.javacard.gp.GPSecureChannelVersion;
+import pro.javacard.gp.keys.PlaintextKey;
 import pro.javacard.gp.keys.PlaintextKeys;
 
 import static pro.javacard.gp.GPCardKeys.KeyPurpose.*;
@@ -25,6 +28,22 @@ public class TestPlaintextKeysProvider {
         } catch (IllegalArgumentException e) {
             // Expected
         }
+    }
+
+    @Test
+    public void testComponentKeys() {
+        final var args = GPCommandLineInterface.parser.parse("--key-enc", "aes:default", "--lock-mac", "3des:default");
+        Assert.assertTrue(args.valueOf(GPCommandLineInterface.OPT_KEY_ENC) instanceof PlaintextKey.Secret);
+        Assert.assertTrue(args.valueOf(GPCommandLineInterface.OPT_LOCK_MAC) instanceof PlaintextKey.Secret);
+        final var diversified = Assert.expectThrows(OptionException.class,
+                () -> GPCommandLineInterface.parser.parse("--key-dek", "kdf3:default").valueOf(GPCommandLineInterface.OPT_KEY_DEK));
+        Assert.assertEquals(diversified.getCause().getMessage(), "Diversified key not allowed");
+        final var garbage = Assert.expectThrows(OptionException.class,
+                () -> GPCommandLineInterface.parser.parse("--lock-enc", "nothex").valueOf(GPCommandLineInterface.OPT_LOCK_ENC));
+        Assert.assertTrue(garbage.getCause() instanceof ValueConversionException);
+        final var version = Assert.expectThrows(OptionException.class,
+                () -> GPCommandLineInterface.parser.parse("--key-ver", "zz").valueOf(GPCommandLineInterface.OPT_KEY_VERSION));
+        Assert.assertTrue(version.getCause() instanceof ValueConversionException);
     }
 
     @Test

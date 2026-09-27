@@ -58,7 +58,7 @@ public final class GPCrypto {
     static final String AES_CBC_CIPHER = "AES/CBC/NoPadding";
 
     // Not registered globally. Needed for the brainpool curves of GPC 2.3.1 Table B-2, which SunEC does not implement.
-    static final Provider BC = new BouncyCastleProvider();
+    public static final Provider BC = new BouncyCastleProvider();
 
     // Shared random
     private static final SecureRandom rnd;
@@ -265,11 +265,11 @@ public final class GPCrypto {
         }
     }
 
-    public static Key des3key(final byte[] v) {
+    public static SecretKey des3key(final byte[] v) {
         return new SecretKeySpec(resize_des(v, 24), "DESede");
     }
 
-    public static Key aeskey(final byte[] v) {
+    public static SecretKey aeskey(final byte[] v) {
         return new SecretKeySpec(v, "AES");
     }
 
@@ -301,23 +301,8 @@ public final class GPCrypto {
         return signer.sign();
     }
 
-    // GPC 2.3.1 Table B-3: the hash follows the order of the signing key
-    static String ecdsa_digest(final int orderBits) {
-        if (orderBits >= 512) {
-            return "SHA-512";
-        } else if (orderBits >= 384) {
-            return "SHA-384";
-        }
-        return "SHA-256";
-    }
-
     private static String ecdsa(final ECKey key) {
-        return ecdsa_digest(key.getParams().getOrder().bitLength()).replace("-", "") + "withECDSA";
-    }
-
-    // GPC 2.3.1 B.4.3 ECDSA: r and s are each as long as the order
-    private static int order_length(final ECKey key) {
-        return (key.getParams().getOrder().bitLength() + 7) / 8;
+        return GPCurve.of(key).digest().replace("-", "") + "withECDSA";
     }
 
     // The signature is the concatenation of r and s, as specified in TR-03111
@@ -328,11 +313,11 @@ public final class GPCrypto {
         final var signer = Signature.getInstance(ecdsa(eckey), BC);
         signer.initSign(key);
         signer.update(dtbs);
-        return der2rs(signer.sign(), order_length(eckey));
+        return der2rs(signer.sign(), GPCurve.of(eckey).orderLength());
     }
 
     public static boolean ecdsa_plain_verify(final ECPublicKey key, final byte[] dtbs, final byte[] signature) throws GeneralSecurityException {
-        if (signature.length != 2 * order_length(key)) {
+        if (signature.length != 2 * GPCurve.of(key).orderLength()) {
             return false;
         }
         final var verifier = Signature.getInstance(ecdsa(key), BC);

@@ -371,8 +371,7 @@ public final class GPCertificate {
         }
 
         public Builder publicKey(final ECPublicKey key) {
-            final var curve = GPCurve.forKey(key)
-                    .orElseThrow(() -> new IllegalArgumentException("No key parameter reference for the curve of the key"));
+            final var curve = GPCurve.of(key);
             return publicKey(curve.encodePoint(key), curve.reference());
         }
 

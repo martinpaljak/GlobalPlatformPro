@@ -19,6 +19,8 @@ import pro.javacard.gp.*;
 import pro.javacard.gp.GPRegistryEntry.Privilege;
 import pro.javacard.gp.GPSession.APDUMode;
 import pro.javacard.gp.emv.DGIData;
+import pro.javacard.gp.keys.PlaintextKey;
+import pro.javacard.gp.keys.PlaintextKey.Secret;
 import pro.javacard.gp.keys.PlaintextKeys;
 import pro.javacard.pace.AESSecureChannel;
 import pro.javacard.pace.PACE;
@@ -298,14 +300,11 @@ public final class GPTool extends GPCommandLineInterface {
 
             // Delegated management
             if (args.has(OPT_DM_KEY)) {
-                final var kv = args.valueOf(OPT_DM_KEY);
-                final Optional<PrivateKey> dmkey = kv.getPrivate();
-                final Optional<java.security.Key> symkey = kv.getSymmetric();
-
-                if (dmkey.isPresent() && dmkey.get() instanceof RSAPrivateKey rsaKey) {
+                final var kv = args.valueOf(OPT_DM_KEY).typed();
+                if (kv.getPrivate().orElse(null) instanceof RSAPrivateKey rsaKey) {
                     gp.setTokenizer(DMTokenizer.forPrivateKey(rsaKey));
-                } else if (symkey.isPresent() && symkey.get() instanceof SecretKey aesKey) {
-                    gp.setTokenizer(DMTokenizer.forAESKey(aesKey));
+                } else if (kv instanceof Secret s) {
+                    gp.setTokenizer(DMTokenizer.forAESKey(s.secretKey()));
                 } else {
                     throw new IllegalArgumentException("Only RSA private or AES keys are supported for DM");
                 }
@@ -328,16 +327,14 @@ public final class GPTool extends GPCommandLineInterface {
             // Normally assume a single master key
             final GPCardKeys keys;
 
-            final var key = parseKeySpec(args.valueOf(OPT_KEY));
-            if (key.isPresent()) {
-                // keys come from custom or plaintext provider
-                keys = key.get();
+            if (args.has(OPT_KEY)) {
+                keys = PlaintextKeys.fromMasterKey(args.valueOf(OPT_KEY));
             } else {
                 final Optional<PlaintextKeys> envKeys = PlaintextKeys.fromEnvironment();
 
                 final Optional<PlaintextKeys> cliKeys;
-                if (args.has(OPT_KEY_ENC) && args.has(OPT_KEY_MAC) && args.has(OPT_KEY_DEK)) {
-                    cliKeys = Optional.of(PlaintextKeys.fromKeys(args.valueOf(OPT_KEY_ENC).v(), args.valueOf(OPT_KEY_MAC).v(), args.valueOf(OPT_KEY_DEK).v()));
+                if (args.has(OPT_KEY_ENC) || args.has(OPT_KEY_MAC) || args.has(OPT_KEY_DEK)) {
+                    cliKeys = Optional.of(PlaintextKeys.fromKeys(args.valueOf(OPT_KEY_ENC), args.valueOf(OPT_KEY_MAC), args.valueOf(OPT_KEY_DEK)));
                 } else {
                     cliKeys = Optional.empty();
                 }
@@ -497,7 +494,7 @@ public final class GPTool extends GPCommandLineInterface {
                 // --put-key <keyfile.pem or hex> or --replace-key <keyfile.pem or hex>
                 // Load a public key or a plaintext symmetric key (for DAP or DM purposes)
                 if (args.has(OPT_PUT_KEY) || args.has(OPT_REPLACE_KEY)) {
-                    final Key kv = args.has(OPT_PUT_KEY) ? args.valueOf(OPT_PUT_KEY) : args.valueOf(OPT_REPLACE_KEY);
+                    final var kv = (args.has(OPT_PUT_KEY) ? args.valueOf(OPT_PUT_KEY) : args.valueOf(OPT_REPLACE_KEY)).typed();
                     final var keyVersion = args.valueOf(OPT_NEW_KEY_VERSION);
                     if (keyVersion < 0x01 || keyVersion > 0x7F) {
                         System.err.println("Invalid key version: " + GPUtils.intString(keyVersion) + ", some possible values:");
@@ -513,11 +510,10 @@ public final class GPTool extends GPCommandLineInterface {
                     final var replace = args.has(OPT_REPLACE_KEY);
                     if (kv.getPublic().isPresent()) {
                         gp.putKey(kv.getPublic().get(), keyVersion, replace);
-                    } else if (kv.getSymmetric().isPresent()) {
-                        final var k = kv.getSymmetric().get();
-                        gp.putKey(k, keyVersion, replace);
+                    } else if (kv instanceof Secret s) {
+                        gp.putKey(s.secretKey(), keyVersion, replace);
                     } else {
-                        throw new IllegalArgumentException("Only public and symmetric keys are supported for put-key");
+                        throw new IllegalArgumentException("Only public and secret keys are supported for put-key");
                     }
                 }
 
@@ -876,53 +872,44 @@ public final class GPTool extends GPCommandLineInterface {
 
                 // --lock
                 if (args.has(OPT_LOCK) || args.has(OPT_LOCK_ENC) || args.has(OPT_LOCK_MAC) || args.has(OPT_LOCK_DEK)) {
-                    final GPCardKeys newKeys;
+                    final PlaintextKeys newKeys;
                     // By default we try to change an existing key
                     var replace = true;
 
                     final var kdf = PlaintextKeys.kdf_templates.getOrDefault(args.valueOf(OPT_LOCK_KDF), args.valueOf(OPT_LOCK_KDF));
 
                     // XXX: remove the combined "keys or master" interfaces from PlaintextKeys
-                    final Optional<GPCardKeys> lockKey;
                     // Get new key values
                     if (args.has(OPT_LOCK)) {
-                        lockKey = parseKeySpec(args.valueOf(OPT_LOCK));
-                    } else if (args.has(OPT_LOCK_ENC) && args.has(OPT_LOCK_MAC) && args.has(OPT_LOCK_DEK)) {
-                        lockKey = Optional.of(PlaintextKeys.fromKeys(args.valueOf(OPT_LOCK_ENC).value(), args.valueOf(OPT_LOCK_MAC).value(),
-                                args.valueOf(OPT_LOCK_DEK).value()));
+                        newKeys = PlaintextKeys.fromMasterKey(args.valueOf(OPT_LOCK));
                     } else {
-                        throw new IllegalArgumentException("Use either --lock or --lock-enc/mac/dek");
+                        newKeys = PlaintextKeys.fromKeys(args.valueOf(OPT_LOCK_ENC), args.valueOf(OPT_LOCK_MAC), args.valueOf(OPT_LOCK_DEK));
                     }
 
-                    // From provider
-                    newKeys = lockKey.orElseThrow(() -> new IllegalArgumentException("Can not lock without keys :)"));
-                    if (newKeys instanceof PlaintextKeys pk) {
-                        // Adjust the mode and version with plaintext keys
-                        final List<GPKeyInfo> current = gp.getKeyInfoTemplate();
-                        if (kdf != null) {
-                            pk.setDiversifier(kdf);
-                        }
-                        // By default, use key version 1
-                        final int keyver;
-                        if (args.has(OPT_NEW_KEY_VERSION)) {
-                            keyver = args.valueOf(OPT_NEW_KEY_VERSION);
-                            // Key version is indicated, check if already present on card
-                            if (current.stream().noneMatch(e -> (e.getVersion() == keyver)) || gp.getScpKeyVersion() == 255) {
-                                replace = false;
-                            }
-                        } else {
-                            if (current.isEmpty() || gp.getScpKeyVersion() == 255) {
-                                keyver = 1;
-                                replace = false;
-                            } else {
-                                keyver = gp.getScpKeyVersion();
-                            }
-                        }
-                        pk.setVersion(keyver);
+                    // Adjust the mode and version with plaintext keys
+                    final List<GPKeyInfo> current = gp.getKeyInfoTemplate();
+                    if (kdf != null) {
+                        newKeys.setDiversifier(kdf);
                     }
+                    // By default, use key version 1
+                    final int keyver;
+                    if (args.has(OPT_NEW_KEY_VERSION)) {
+                        keyver = args.valueOf(OPT_NEW_KEY_VERSION);
+                        // Key version is indicated, check if already present on card
+                        if (current.stream().noneMatch(e -> (e.getVersion() == keyver)) || gp.getScpKeyVersion() == 255) {
+                            replace = false;
+                        }
+                    } else {
+                        if (current.isEmpty() || gp.getScpKeyVersion() == 255) {
+                            keyver = 1;
+                            replace = false;
+                        } else {
+                            keyver = gp.getScpKeyVersion();
+                        }
+                    }
+                    newKeys.setVersion(keyver);
 
                     // Diversify new keys
-                    var keyver = newKeys.getKeyInfo().getVersion();
                     verbose("Keyset version: " + keyver);
 
                     // Only SCP02 via SCP03 should be possible, but cards vary
@@ -941,12 +928,12 @@ public final class GPTool extends GPCommandLineInterface {
 
                     gp.putKeys(newKeys, replace);
 
-                    if (args.has(OPT_LOCK) && newKeys instanceof PlaintextKeys pk) {
-                        if (pk.getMasterKey().isPresent()) {
-                            System.out.println(gp.getAID() + " locked with: " + bin2hex(pk.getMasterKey().get()));
+                    if (args.has(OPT_LOCK)) {
+                        if (newKeys.getMasterKey().isPresent()) {
+                            System.out.println(gp.getAID() + " locked with: " + bin2hex(newKeys.getMasterKey().get()));
                         }
-                        if (pk.getTemplate() != null) {
-                            System.out.println("Keys were diversified with " + pk.getTemplate() + " and " + bin2hex(kdd));
+                        if (newKeys.getTemplate() != null) {
+                            System.out.println("Keys were diversified with " + newKeys.getTemplate() + " and " + bin2hex(kdd));
                         }
                         System.out.println("Write this down, DO NOT FORGET/LOSE IT!");
                     } else {
@@ -1001,37 +988,6 @@ public final class GPTool extends GPCommandLineInterface {
         if (session.getCurrentDomain().hasPrivilege(Privilege.DelegatedManagement) && !session.delegatedManagementEnabled()) {
             System.err.println("# Warning: specify delegated management key or token with --dm-key/--dm-token");
         }
-    }
-
-    // Parse a key specification string into card keys
-    // Supports: <kdf>:<hex>, <kdf>:default, <hex>, or "default"
-    private static Optional<GPCardKeys> parseKeySpec(String spec) {
-        if (spec == null || spec.isBlank()) {
-            return Optional.empty();
-        }
-        spec = spec.trim();
-        try {
-            // <kdf>:<hex> or <kdf>:default
-            for (Map.Entry<String, String> d : PlaintextKeys.kdf_templates.entrySet()) {
-                if (spec.toLowerCase(Locale.ROOT).startsWith(d.getKey() + ":")) {
-                    final byte[] k = hexOrDefault(spec.substring(d.getKey().length() + 1));
-                    return Optional.of(PlaintextKeys.fromMasterKey(k, d.getValue()));
-                }
-            }
-            // <hex> or "default"
-            final byte[] k = hexOrDefault(spec);
-            return Optional.of(PlaintextKeys.fromMasterKey(k));
-        } catch (IllegalArgumentException e) {
-            // Invalid hex or key format
-            return Optional.empty();
-        }
-    }
-
-    private static byte[] hexOrDefault(final String v) {
-        if ("default".startsWith(v.toLowerCase(Locale.ROOT))) {
-            return PlaintextKeys.DEFAULT_KEY();
-        }
-        return HexUtils.stringToBin(v);
     }
 
     static Predicate<Privilege> dapPrivileges = e -> e == Privilege.MandatedDAPVerification || e == Privilege.DAPVerification;

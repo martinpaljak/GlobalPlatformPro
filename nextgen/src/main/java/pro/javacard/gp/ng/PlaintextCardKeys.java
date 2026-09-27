@@ -8,6 +8,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pro.javacard.gp.GPCrypto;
 import pro.javacard.gp.GPSecureChannelVersion.SCP;
+import pro.javacard.gp.keys.PlaintextKey;
+import pro.javacard.gp.keys.PlaintextKeys;
 import static pro.javacard.tlv.TLV.ba;
 
 import java.security.GeneralSecurityException;
@@ -84,6 +86,11 @@ public final class PlaintextCardKeys implements CardKeys, AutoCloseable {
     public static PlaintextCardKeys fromMasterKey(byte[] master, String kdf) {
         validateKey(master);
         return new PlaintextCardKeys(null, null, master, master, master, kdf, master, 0x00);
+    }
+
+    public static PlaintextCardKeys fromMasterKey(PlaintextKey key) {
+        var keys = PlaintextKeys.fromMasterKey(key);
+        return fromMasterKey(keys.getMasterKey().orElseThrow(), keys.getTemplate());
     }
 
     public static PlaintextCardKeys fromKeys(byte[] enc, byte[] mac, byte[] dek) {

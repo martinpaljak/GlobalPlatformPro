@@ -23,6 +23,8 @@ import pro.javacard.capfile.WellKnownAID;
 import pro.javacard.gp.*;
 import pro.javacard.gp.GPSession.APDUMode;
 import pro.javacard.gp.emv.DGIData;
+import pro.javacard.gp.keys.PlaintextKey;
+import pro.javacard.gp.keys.PlaintextKey.Secret;
 import pro.javacard.tlv.TLV;
 import pro.javacard.tlv.TLVParseException;
 import pro.javacard.tlv.TLVs;
@@ -30,7 +32,6 @@ import pro.javacard.tlv.TPath;
 import pro.javacard.tlv.Tag;
 import static pro.javacard.tlv.TLV.ba;
 import static apdu4j.core.HexUtils.bin2hex;
-import javax.crypto.SecretKey;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
@@ -189,9 +190,8 @@ public final class GPToolNG extends GPCommandLineInterface implements ToolExtens
     // Resolve NG CardKeys from CLI options and environment
     static CardKeys resolveKeys(OptionSet args, Map<String, String> env) {
         CardKeys ngKeys;
-        var ngKey = parseNGKeySpec(args.valueOf(OPT_KEY));
-        if (ngKey.isPresent()) {
-            ngKeys = ngKey.get();
+        if (args.has(OPT_KEY)) {
+            ngKeys = PlaintextCardKeys.fromMasterKey(args.valueOf(OPT_KEY));
         } else {
             Optional<PlaintextCardKeys> envKeys = PlaintextCardKeys.fromEnvironment();
             Optional<PlaintextCardKeys> cliKeys;
@@ -250,11 +250,11 @@ public final class GPToolNG extends GPCommandLineInterface implements ToolExtens
 
         // DM tokenizer
         if (args.has(OPT_DM_KEY)) {
-            var kv = args.valueOf(OPT_DM_KEY);
-            if (kv.getPrivate().isPresent() && kv.getPrivate().get() instanceof RSAPrivateKey rsaKey) {
+            var kv = args.valueOf(OPT_DM_KEY).typed();
+            if (kv.getPrivate().orElse(null) instanceof RSAPrivateKey rsaKey) {
                 prefs = prefs.with(GlobalPlatformCookbook.DM_TOKENIZER, DMTokenizer.forPrivateKey(rsaKey));
-            } else if (kv.getSymmetric().isPresent() && kv.getSymmetric().get() instanceof SecretKey aesKey) {
-                prefs = prefs.with(GlobalPlatformCookbook.DM_TOKENIZER, DMTokenizer.forAESKey(aesKey));
+            } else if (kv instanceof Secret s) {
+                prefs = prefs.with(GlobalPlatformCookbook.DM_TOKENIZER, DMTokenizer.forAESKey(s.secretKey()));
             } else {
                 throw new IllegalArgumentException("Only RSA private or AES keys are supported for DM");
             }
@@ -489,7 +489,7 @@ public final class GPToolNG extends GPCommandLineInterface implements ToolExtens
 
         // Key management
         if (args.has(OPT_PUT_KEY) || args.has(OPT_REPLACE_KEY)) {
-            PlaintextKey kv = args.has(OPT_PUT_KEY) ? args.valueOf(OPT_PUT_KEY) : args.valueOf(OPT_REPLACE_KEY);
+            var kv = (args.has(OPT_PUT_KEY) ? args.valueOf(OPT_PUT_KEY) : args.valueOf(OPT_REPLACE_KEY)).typed();
             var keyVersion = args.valueOf(OPT_NEW_KEY_VERSION);
             if (keyVersion < 0x01 || keyVersion > 0x7F) {
                 throw new IllegalArgumentException("Invalid key version: " + GPUtils.intString(keyVersion));
@@ -498,11 +498,10 @@ public final class GPToolNG extends GPCommandLineInterface implements ToolExtens
 
             if (kv.getPublic().isPresent()) {
                 postAuth.add(GlobalPlatformCookbook.put_public_key(kv.getPublic().get(), keyVersion, replace));
-            } else if (kv.getSymmetric().isPresent()) {
-                var sk = kv.getSymmetric().get();
-                postAuth.add(GlobalPlatformCookbook.put_symmetric_key(keys, sk.getEncoded(), "AES".equals(sk.getAlgorithm()), keyVersion, replace));
+            } else if (kv instanceof Secret s) {
+                postAuth.add(GlobalPlatformCookbook.put_symmetric_key(keys, s.secret().value(), s.type() == GPKeyInfo.GPKey.AES, keyVersion, replace));
             } else {
-                throw new IllegalArgumentException("Only public and symmetric keys are supported for put-key");
+                throw new IllegalArgumentException("Only public and secret keys are supported for put-key");
             }
         }
 
@@ -606,8 +605,7 @@ public final class GPToolNG extends GPCommandLineInterface implements ToolExtens
         if (args.has(OPT_LOCK) || args.has(OPT_LOCK_ENC) || args.has(OPT_LOCK_MAC) || args.has(OPT_LOCK_DEK)) {
             PlaintextCardKeys newKeys;
             if (args.has(OPT_LOCK)) {
-                var lockKey = parseNGKeySpec(args.valueOf(OPT_LOCK));
-                newKeys = (PlaintextCardKeys) lockKey.orElseThrow(() -> new IllegalArgumentException("Invalid lock key"));
+                newKeys = PlaintextCardKeys.fromMasterKey(args.valueOf(OPT_LOCK));
             } else if (args.has(OPT_LOCK_ENC) && args.has(OPT_LOCK_MAC) && args.has(OPT_LOCK_DEK)) {
                 newKeys = PlaintextCardKeys.fromKeys(args.valueOf(OPT_LOCK_ENC).v(), args.valueOf(OPT_LOCK_MAC).v(), args.valueOf(OPT_LOCK_DEK).v());
             } else {
@@ -789,26 +787,6 @@ public final class GPToolNG extends GPCommandLineInterface implements ToolExtens
         }
     }
 
-    // Parse a key specification string into NG CardKeys
-    private static Optional<CardKeys> parseNGKeySpec(String spec) {
-        if (spec == null || spec.isBlank()) {
-            return Optional.empty();
-        }
-        spec = spec.trim();
-        try {
-            for (var d : PlaintextCardKeys.KDF_TEMPLATES.entrySet()) {
-                if (spec.toLowerCase(Locale.ROOT).startsWith(d.getKey() + ":")) {
-                    var k = hexOrDefault(spec.substring(d.getKey().length() + 1));
-                    return Optional.of(PlaintextCardKeys.fromMasterKey(k, d.getValue()));
-                }
-            }
-            var k = hexOrDefault(spec);
-            return Optional.of(PlaintextCardKeys.fromMasterKey(k));
-        } catch (IllegalArgumentException e) {
-            return Optional.empty();
-        }
-    }
-
     // Extradition rule value meaning "any security domain" (82 = allow-to, 87 = allow-from)
     private static final byte[] EXTRADITE_ALL = ba(0x20, 0x20);
 
@@ -955,13 +933,6 @@ public final class GPToolNG extends GPCommandLineInterface implements ToolExtens
             return 0xC0;
         }
         return contact ? 0x80 : 0x40;
-    }
-
-    private static byte[] hexOrDefault(String v) {
-        if ("default".startsWith(v.toLowerCase(Locale.ROOT))) {
-            return PlaintextCardKeys.defaultKeyBytes();
-        }
-        return HexUtils.stringToBin(v);
     }
 
     // NOTE: Integer is used because byte[] is not good for a set.

@@ -12,6 +12,7 @@ import pro.javacard.gp.GPCrypto;
 import pro.javacard.gp.GPCurve;
 import pro.javacard.gp.GPDataException;
 import pro.javacard.gp.GPUtils;
+import pro.javacard.gp.keys.PlaintextKey;
 import pro.javacard.tlv.Len;
 import pro.javacard.tlv.TLV;
 import pro.javacard.tlv.TLVParseException;
@@ -273,7 +274,7 @@ final class GPCertTool extends GPCommandLineInterface {
 
     // PEM public key or certificate, or a public key on the command line
     private static ECPublicKey publicKey(final String value) {
-        return ec(Key.valueOf(value).getPublic().orElse(null), value);
+        return ec(PlaintextKey.valueOf(value).typed().getPublic().orElse(null), value);
     }
 
     private static ECPublicKey ec(final PublicKey key, final String source) {

@@ -10,6 +10,7 @@ import pro.javacard.capfile.AID;
 import pro.javacard.gp.GPData;
 import pro.javacard.gp.GPSession;
 import pro.javacard.gp.GPUtils;
+import pro.javacard.gp.keys.PlaintextKey;
 import pro.javacard.pace.PACE;
 
 import java.io.File;
@@ -127,7 +128,8 @@ public abstract class GPCommandLineInterface {
     protected static final OptionSpec<Void> OPT_TODAY = parser.accepts("today", "Set date to today when updating CPLC");
 
     // SCP key handling
-    protected static final OptionSpec<String> OPT_KEY = parser.acceptsAll(Arrays.asList("k", "key"), "Specify (master) key").withRequiredArg()
+    protected static final OptionSpec<PlaintextKey> OPT_KEY = parser.acceptsAll(Arrays.asList("k", "key"), "Specify (master) key").withRequiredArg()
+            .ofType(PlaintextKey.class)
             .describedAs("key");
     protected static final OptionSpec<String> OPT_KEY_KDF = parser.accepts("key-kdf", "Use KDF/template with master key").withRequiredArg();
 
@@ -138,7 +140,8 @@ public abstract class GPCommandLineInterface {
     protected static final OptionSpec<HexBytes> OPT_KEY_DEK = parser.accepts("key-dek", "Specify card DEK key").withRequiredArg().ofType(HexBytes.class)
             .describedAs("key");
 
-    protected static final OptionSpec<String> OPT_LOCK = parser.accepts("lock", "Set new SCP key").withRequiredArg().describedAs("key");
+    protected static final OptionSpec<PlaintextKey> OPT_LOCK = parser.accepts("lock", "Set new SCP key").withRequiredArg().ofType(PlaintextKey.class)
+            .describedAs("key");
     protected static final OptionSpec<String> OPT_LOCK_KDF = parser.accepts("lock-kdf", "Use KDF/template with lock key").withRequiredArg();
 
     protected static final OptionSpec<HexBytes> OPT_LOCK_ENC = parser.accepts("lock-enc", "Set new ENC key").withRequiredArg().ofType(HexBytes.class)
@@ -166,7 +169,7 @@ public abstract class GPCommandLineInterface {
     // Delegated management
     protected static final OptionSpec<PlaintextKey> OPT_DM_KEY = parser.accepts("dm-key", "Delegated Management key").withRequiredArg()
             .ofType(PlaintextKey.class)
-            .describedAs("PEM or hex");
+            .describedAs("PEM or aes:hex");
     protected static final OptionSpec<HexBytes> OPT_DM_TOKEN = parser.accepts("dm-token", "Delegated Management token").availableUnless(OPT_DM_KEY)
             .withRequiredArg()
             .ofType(HexBytes.class).describedAs("token");

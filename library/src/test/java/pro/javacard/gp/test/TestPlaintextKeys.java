@@ -10,6 +10,7 @@ import pro.javacard.gp.GPCardKeys;
 import pro.javacard.gp.GPCrypto;
 import pro.javacard.gp.GPSecureChannelVersion;
 import pro.javacard.gp.keys.PlaintextKeys;
+import pro.javacard.gp.keys.PlaintextKey;
 
 import java.security.GeneralSecurityException;
 
@@ -213,5 +214,24 @@ public class TestPlaintextKeys {
         // Verify derived key by its KCV
         Assert.assertEquals(result.length, 16);
         Assert.assertEquals(HexUtils.bin2hex(GPCrypto.kcv_aes(result)), "BD8165");
+    }
+
+    @Test
+    public void typedKeysPreserveAlgorithmAndKdf() {
+        final var aes = PlaintextKeys.fromMasterKey(PlaintextKey.valueOf("aes:default"));
+        Assert.assertEquals(aes.getKeyInfo().getType().name(), "AES");
+        Assert.assertEquals(aes.kcv(ENC), GPCrypto.kcv_aes(KEY_16));
+        Assert.expectThrows(IllegalArgumentException.class, () -> aes.diversify(GPSecureChannelVersion.SCP.SCP02, KDD));
+        Assert.assertEquals(aes.diversify(GPSecureChannelVersion.SCP.SCP03, KDD).getKeyInfo().getType().name(), "AES");
+        final var des = PlaintextKeys.fromMasterKey(PlaintextKey.valueOf("3des:default"));
+        Assert.expectThrows(IllegalArgumentException.class, () -> des.diversify(GPSecureChannelVersion.SCP.SCP03, KDD));
+        Assert.assertEquals(des.diversify(GPSecureChannelVersion.SCP.SCP02, KDD).getKeyInfo().getType().name(), "DES3");
+        final var bare = PlaintextKey.valueOf("default");
+        final var keys = PlaintextKeys.fromKeys(bare, PlaintextKey.valueOf("aes:default"), bare);
+        Assert.assertEquals(keys.getKeyInfo().getType().name(), "AES");
+        Assert.assertEquals(keys.diversify(GPSecureChannelVersion.SCP.SCP03, KDD).kcv(DEK), GPCrypto.kcv_aes(KEY_16));
+        final var master = PlaintextKeys.fromMasterKey(PlaintextKey.valueOf("kdf3:default"));
+        Assert.assertEquals(master.getTemplate(), PlaintextKeys.kdf_templates.get("kdf3"));
+        Assert.assertEquals(HexUtils.bin2hex(master.diversify(GPSecureChannelVersion.SCP.SCP03, KDD).kcv(ENC)), "E79C05");
     }
 }

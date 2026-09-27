@@ -12,6 +12,7 @@ import javax.crypto.NoSuchPaddingException;
 import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
+import java.util.stream.Stream;
 
 import static pro.javacard.gp.GPSecureChannelVersion.SCP.*;
 import static pro.javacard.tlv.TLV.ba;
@@ -58,6 +59,10 @@ public final class PlaintextKeys extends GPCardKeys {
         kdf_templates = Collections.unmodifiableMap(kdfs);
     }
 
+    public static String kdf(final String template) {
+        return kdf_templates.entrySet().stream().filter(e -> e.getValue().equals(template)).map(Map.Entry::getKey).findFirst().orElse(template);
+    }
+
     // If diverisification is to be used
     private String kdf_template;
 
@@ -67,6 +72,8 @@ public final class PlaintextKeys extends GPCardKeys {
 
     // Keyset version
     private int version = 0x00;
+
+    private GPKeyInfo.GPKey keyType;
 
     // Holds the unmodified master key
     private byte[] masterKey;
@@ -209,6 +216,49 @@ public final class PlaintextKeys extends GPCardKeys {
         return new PlaintextKeys(master, kdf);
     }
 
+    public static PlaintextKeys fromMasterKey(final PlaintextKey key) {
+        if (key instanceof PlaintextKey.Diversified d) {
+            final var keys = fromMasterKey(d.key());
+            keys.setDiversifier(d.template());
+            return keys;
+        } else if (key instanceof PlaintextKey.Secret secret) {
+            final var keys = fromMasterKey(secret.secret().value());
+            keys.keyType = secret.type();
+            return keys;
+        } else if (key instanceof PlaintextKey.Verbatim v) {
+            final var keys = fromMasterKey(validateKey(v.value().value()));
+            if (v.value().len() > 16) {
+                keys.keyType = GPKeyInfo.GPKey.AES;
+            }
+            return keys;
+        } else {
+            throw new IllegalArgumentException("Not a secret key: " + key);
+        }
+    }
+
+    public static PlaintextKeys fromKeys(final PlaintextKey enc, final PlaintextKey mac, final PlaintextKey dek) {
+        if (enc == null || mac == null || dek == null) {
+            throw new IllegalArgumentException("ENC, MAC and DEK must all be supplied");
+        }
+        if (Stream.of(enc, mac, dek).anyMatch(PlaintextKey.Diversified.class::isInstance)) {
+            throw new IllegalArgumentException("ENC, MAC and DEK can not be diversified");
+        }
+        final var components = List.of(fromMasterKey(enc), fromMasterKey(mac), fromMasterKey(dek));
+        final var types = components.stream().map(k -> k.keyType).filter(Objects::nonNull).distinct().toList();
+        if (types.size() > 1) {
+            throw new IllegalArgumentException("ENC, MAC and DEK must have the same key type");
+        }
+        final var encBytes = components.get(0).masterKey;
+        final var macBytes = components.get(1).masterKey;
+        final var dekBytes = components.get(2).masterKey;
+        if (encBytes.length != macBytes.length || encBytes.length != dekBytes.length) {
+            throw new IllegalArgumentException("ENC, MAC and DEK must have the same key length");
+        }
+        final var keys = fromKeys(encBytes, macBytes, dekBytes);
+        keys.keyType = types.isEmpty() ? null : types.get(0);
+        return keys;
+    }
+
     public static PlaintextKeys defaultKey() {
         return new PlaintextKeys(defaultKeyBytes, null);
     }
@@ -245,7 +295,9 @@ public final class PlaintextKeys extends GPCardKeys {
         // all keys are of same length
         final var aKey = cardKeys.get(KeyPurpose.ENC);
         final GPKeyInfo.GPKey type;
-        if (aKey.length > 16 || scp == SCP03) {
+        if (keyType != null) {
+            type = keyType;
+        } else if (aKey.length > 16 || scp == SCP03) {
             type = GPKeyInfo.GPKey.AES;
         } else {
             type = GPKeyInfo.GPKey.DES3;
@@ -316,7 +368,9 @@ public final class PlaintextKeys extends GPCardKeys {
     public byte[] kcv(final KeyPurpose p) {
         final var k = cardKeys.get(p);
 
-        if (scp == SCP03) {
+        if (keyType != null) {
+            return keyType == GPKeyInfo.GPKey.AES ? GPCrypto.kcv_aes(k) : GPCrypto.kcv_3des(k);
+        } else if (scp == SCP03) {
             return GPCrypto.kcv_aes(k);
         } else if (scp == SCP01 || scp == SCP02) {
             return GPCrypto.kcv_3des(k);
@@ -383,6 +437,9 @@ public final class PlaintextKeys extends GPCardKeys {
         if (kdd != null && kdd.length > 10) {
             throw new IllegalArgumentException("KDD too long: " + kdd.length);
         }
+        if (keyType != null && keyType != (scp == SCP03 ? GPKeyInfo.GPKey.AES : GPKeyInfo.GPKey.DES3)) {
+            throw new IllegalArgumentException("Key type " + keyType + " is incompatible with " + scp);
+        }
         // Set SCP and KDD and diversification state
         super.diversify(scp, kdd);
 
@@ -414,7 +471,14 @@ public final class PlaintextKeys extends GPCardKeys {
 
     public void setDiversifier(String template) {
         if (this.kdf_template != null) {
-            throw new IllegalStateException("KDF already set");
+            throw new IllegalArgumentException("KDF already set");
+        }
+        final var name = kdf(template);
+        if (keyType != null && kdf_templates.containsKey(name)) {
+            final var required = "kdf3".equals(name) ? GPKeyInfo.GPKey.AES : GPKeyInfo.GPKey.DES3;
+            if (keyType != required) {
+                throw new IllegalArgumentException("Key type " + keyType + " is incompatible with KDF " + name);
+            }
         }
         this.kdf_template = template;
     }

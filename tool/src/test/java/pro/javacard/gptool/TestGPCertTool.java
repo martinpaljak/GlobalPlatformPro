@@ -4,11 +4,13 @@
 package pro.javacard.gptool;
 
 import apdu4j.core.HexUtils;
+import joptsimple.OptionException;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import pro.javacard.gp.GPCertificate;
 import pro.javacard.gp.GPCurve;
 import pro.javacard.gp.GPDataException;
+import pro.javacard.gp.keys.PlaintextKey;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -62,13 +64,13 @@ public class TestGPCertTool {
         Assert.assertEquals(gp("--cert-in", file.toString(), "--cert-verify", CA_PUBLIC), 0);
 
         // The same CA key as a scalar on the command line: it derives the same public key and signs the same way
-        final var scalar = "secp256r1:%064x".formatted(((ECPrivateKey) Key.valueOf(CA).getPrivate().orElseThrow()).getS());
+        final var scalar = "secp256r1:%064x".formatted(((ECPrivateKey) PlaintextKey.valueOf(CA).getPrivate().orElseThrow()).getS());
         final var software = temp();
         Assert.assertEquals(gp("--cert-new", "--cert-serial", "02", "--cert-ca", "|Kloc CA|", "--cert-subject", "|OCE|", "--cert-usage",
                 "verification", "--cert-expires", "2036-12-31", "--cert-pubkey", scalar, "--cert-sign", scalar,
                 "--cert-out", software.toString()), 0);
         Assert.assertEquals(GPCertificate.parse(Files.readAllBytes(software)).publicKey(),
-                Key.valueOf(CA_PUBLIC).getPublic().orElseThrow());
+                PlaintextKey.valueOf(CA_PUBLIC).getPublic().orElseThrow());
         Assert.assertEquals(gp("--cert-in", software.toString(), "--cert-verify", CA_PUBLIC), 0);
 
         // A signature made elsewhere attaches to an unchanged certificate as well
@@ -82,7 +84,7 @@ public class TestGPCertTool {
         Files.writeString(hex, HexUtils.bin2hex(Files.readAllBytes(file)));
         Assert.assertEquals(gp("--cert-in", hex.toString(), "--cert-verify", CA_PUBLIC), 0);
         Assert.assertEquals(gp("--cert-in", hex.toString(), "--cert-verify",
-                HexUtils.bin2hex(GPCurve.secp256r1.encodePoint((ECPublicKey) Key.valueOf(CA_PUBLIC).getPublic().orElseThrow()))), 0);
+                HexUtils.bin2hex(GPCurve.secp256r1.encodePoint((ECPublicKey) PlaintextKey.valueOf(CA_PUBLIC).getPublic().orElseThrow()))), 0);
     }
 
     @Test
@@ -98,7 +100,7 @@ public class TestGPCertTool {
 
         // What openssl and JCA produce is a DER SEQUENCE, what the certificate carries is R||S
         final var signer = Signature.getInstance("SHA256withECDSA");
-        signer.initSign(Key.valueOf(CA).getPrivate().orElseThrow());
+        signer.initSign(PlaintextKey.valueOf(CA).getPrivate().orElseThrow());
         signer.update(dtbs);
         final var der = signer.sign();
 
@@ -165,7 +167,7 @@ public class TestGPCertTool {
         Assert.assertThrows(IllegalArgumentException.class,
                 () -> gp("--cert-new", "--cert-pubkey", "secp256r1:0401020304", "--cert-sign", CA));
         // Zero is not a private key
-        Assert.assertThrows(IllegalArgumentException.class,
+        Assert.assertThrows(OptionException.class,
                 () -> gp("--cert-new", "--cert-pubkey", CA_PUBLIC, "--cert-sign", "secp256r1:" + "00".repeat(32)));
         // Verifying a body the signature no longer covers fails; it does not throw
         final var tampered = temp();

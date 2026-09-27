@@ -206,7 +206,9 @@ public interface BitField<T extends Enum<T> & BitField<T>> {
 
         // Present, if all bits are present
         record Bits(List<Byte> bits) implements Def {
-            public Bits { bits = List.copyOf(bits); }
+            public Bits {
+                bits = List.copyOf(bits);
+            }
         }
 
         // Present, if n-th byte (0-based) has the mask.

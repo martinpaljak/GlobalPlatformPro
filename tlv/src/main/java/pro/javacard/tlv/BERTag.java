@@ -12,7 +12,9 @@ import java.util.Objects;
 // BER-TLV tag (ISO 7816-4)
 public record BERTag(byte[] bytes) implements Tag {
 
-    public BERTag { bytes = validate(bytes).clone(); }
+    public BERTag {
+        bytes = validate(bytes).clone();
+    }
 
     @Override
     public byte[] bytes() {

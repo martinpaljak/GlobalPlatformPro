@@ -4,21 +4,20 @@
 package pro.javacard.gptool;
 
 import apdu4j.core.CommandAPDU;
-import com.fasterxml.jackson.core.JacksonException;
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.json.JsonReadFeature;
-import com.fasterxml.jackson.databind.*;
-import com.fasterxml.jackson.databind.module.SimpleModule;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
-import com.fasterxml.jackson.dataformat.cbor.databind.CBORMapper;
-import org.bouncycastle.util.encoders.Base64;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.json.JsonReadFeature;
+import tools.jackson.databind.*;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.StringNode;
+import tools.jackson.dataformat.cbor.CBORMapper;
 import org.bouncycastle.util.encoders.DecoderException;
 import org.bouncycastle.util.encoders.Hex;
 import pro.javacard.gp.GPUtils;
 
-import java.io.IOException;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -37,13 +36,10 @@ public class APDUParsers {
         hexModule.addSerializer(byte[].class, new BytesAsHexSerializer());
         hexModule.addDeserializer(byte[].class, new BytesAsHexDeserializer());
 
-        json = new ObjectMapper();
-        json.registerModule(hexModule);
-        json.enable(JsonReadFeature.ALLOW_UNQUOTED_FIELD_NAMES.mappedFeature());
-        json.enable(JsonReadFeature.ALLOW_JAVA_COMMENTS.mappedFeature());
-        json.enable(JsonReadFeature.ALLOW_YAML_COMMENTS.mappedFeature());
-        json.enable(JsonReadFeature.ALLOW_SINGLE_QUOTES.mappedFeature());
-        json.enable(JsonReadFeature.ALLOW_TRAILING_COMMA.mappedFeature());
+        json = JsonMapper.builder().addModule(hexModule)
+                .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES, JsonReadFeature.ALLOW_JAVA_COMMENTS, JsonReadFeature.ALLOW_YAML_COMMENTS,
+                        JsonReadFeature.ALLOW_SINGLE_QUOTES, JsonReadFeature.ALLOW_TRAILING_COMMA)
+                .build();
 
         pretty = json.writerWithDefaultPrettyPrinter();
 
@@ -51,17 +47,17 @@ public class APDUParsers {
         cbor = new CBORMapper();
     }
 
-    public static class BytesAsHexDeserializer extends JsonDeserializer<byte[]> {
+    public static class BytesAsHexDeserializer extends ValueDeserializer<byte[]> {
         @Override
-        public byte[] deserialize(final JsonParser jsonParser, final DeserializationContext deserializationContext) throws IOException, JacksonException {
+        public byte[] deserialize(final JsonParser jsonParser, final DeserializationContext deserializationContext) {
             return Hex.decode(jsonParser.getValueAsString());
         }
     }
 
-    public static class BytesAsHexSerializer extends JsonSerializer<byte[]> {
+    public static class BytesAsHexSerializer extends ValueSerializer<byte[]> {
 
         @Override
-        public void serialize(final byte[] bytes, final JsonGenerator jsonGenerator, final SerializerProvider serializerProvider) throws IOException {
+        public void serialize(final byte[] bytes, final JsonGenerator jsonGenerator, final SerializationContext serializationContext) {
             jsonGenerator.writeString(Hex.toHexString(bytes));
         }
     }
@@ -72,17 +68,13 @@ public class APDUParsers {
     }
 
     public static String pretty(Object o) {
-        try {
-            if (o instanceof JsonNode node) {
-                o = hexify(node);
-            }
-            if (o instanceof byte[] bytes) {
-                o = hexify(cbor.readTree(bytes));
-            }
-            return pretty.writeValueAsString(o);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
+        if (o instanceof JsonNode node) {
+            o = hexify(node);
         }
+        if (o instanceof byte[] bytes) {
+            o = hexify(cbor.readTree(bytes));
+        }
+        return pretty.writeValueAsString(o);
     }
 
     // Jackson normally uses base64 for binary. We like hex in visual instead. Can't have a BinaryNode serializer in Jackson, thus do deep copy and hexify
@@ -93,11 +85,10 @@ public class APDUParsers {
             return hexified;
         } else if (node.isObject()) {
             final var obj = (ObjectNode) node;
-            obj.fieldNames().forEachRemaining(fn -> obj.set(fn, hexify_(obj.get(fn))));
+            obj.propertyNames().forEach(fn -> obj.set(fn, hexify_(obj.get(fn))));
             return obj;
         } else if (node.isBinary()) {
-            final byte[] bytes = Base64.decode(node.asText());
-            return new TextNode(Hex.toHexString(bytes));
+            return new StringNode(Hex.toHexString(node.binaryValue()));
         }
         return node;
     }
@@ -119,7 +110,7 @@ public class APDUParsers {
             if (json.isArray() || json.isObject()) {
                 return "# CBOR: " + pretty(json);
             }
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             // Not CBOR
         }
 
@@ -172,7 +163,7 @@ public class APDUParsers {
                     }
                 }
             }
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("Could not parse \"%s\": %s".formatted(s, e.getMessage()), e);
         }
         throw new IllegalArgumentException("Don't know how to handle \"%s\"".formatted(s));

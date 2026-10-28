@@ -2,7 +2,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <groupId>pro.javacard</groupId>
-    <version>26.09.26-SNAPSHOT</version>
+    <version>26.10.28-SNAPSHOT</version>
     <artifactId>gppro</artifactId>
     <packaging>pom</packaging>
     <name>GlobalPlatformPro</name>
@@ -10,10 +10,8 @@
     <description>Manage applets and keys on JavaCard-s like a pro</description>
     <inceptionYear>2013</inceptionYear>
     <properties>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <project.build.outputTimestamp>2026-09-26T12:46:03Z</project.build.outputTimestamp>
-        <apdu4j.version>26.09.08-SNAPSHOT</apdu4j.version>
+        <project.build.outputTimestamp>2026-10-28T19:51:25Z</project.build.outputTimestamp>
+        <apdu4j.version>26.10.28-SNAPSHOT</apdu4j.version>
     </properties>
     <organization>
         <name>Martin Paljak and contributors</name>
@@ -74,7 +72,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
-                <version>3.6.3</version>
+                <version>3.7.0</version>
                 <executions>
                     <execution>
                         <id>enforce-maven-version</id>
@@ -88,7 +86,7 @@
                                     <message>Project requires JDK 17+</message>
                                 </requireJavaVersion>
                                 <requireMavenVersion>
-                                    <version>[3.9.16,)</version>
+                                    <version>[3.10.0,)</version>
                                 </requireMavenVersion>
                                 <requirePluginVersions/>
                             </rules>
@@ -126,7 +124,7 @@
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>
-                <version>3.10.2</version>
+                <version>3.12.0</version>
                 <configuration>
                     <java>
                         <excludes>
@@ -166,7 +164,7 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.6.0</version>
+                    <version>3.6.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
@@ -183,6 +181,7 @@
                     <artifactId>rewrite-maven-plugin</artifactId>
                     <version>6.46.1</version>
                     <configuration>
+                        <skipMavenParsing>true</skipMavenParsing>
                         <activeRecipes>
                             <!-- Control flow -->
                             <recipe>org.openrewrite.staticanalysis.NeedBraces</recipe>
@@ -274,7 +273,7 @@
             <dependency>
                 <groupId>pro.javacard</groupId>
                 <artifactId>capfile</artifactId>
-                <version>26.09.07-SNAPSHOT</version>
+                <version>26.10.28-SNAPSHOT</version>
             </dependency>
             <dependency>
                 <groupId>pro.javacard</groupId>
@@ -314,7 +313,7 @@
             <dependency>
                 <groupId>org.bouncycastle</groupId>
                 <artifactId>bcpkix-jdk18on</artifactId>
-                <version>1.85</version>
+                <version>1.87</version>
             </dependency>
             <dependency>
                 <groupId>net.sf.jopt-simple</groupId>
@@ -324,7 +323,7 @@
             <dependency>
                 <groupId>com.fasterxml.jackson.dataformat</groupId>
                 <artifactId>jackson-dataformat-cbor</artifactId>
-                <version>2.22.2</version>
+                <version>2.22.4</version>
             </dependency>
             <dependency>
                 <groupId>org.testng</groupId>
@@ -391,7 +390,7 @@
                     <plugin>
                         <groupId>com.github.spotbugs</groupId>
                         <artifactId>spotbugs-maven-plugin</artifactId>
-                        <version>4.10.4.1</version>
+                        <version>4.10.5.0</version>
                         <executions>
                             <execution>
                                 <id>parent-spotbugs</id>
@@ -437,7 +436,7 @@
                     <plugin>
                         <groupId>org.jacoco</groupId>
                         <artifactId>jacoco-maven-plugin</artifactId>
-                        <version>0.8.15</version>
+                        <version>0.8.16</version>
                         <executions>
                             <execution>
                                 <goals>

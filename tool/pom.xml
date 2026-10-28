@@ -4,7 +4,7 @@
     <parent>
         <groupId>pro.javacard</groupId>
         <artifactId>gppro</artifactId>
-        <version>26.09.26-SNAPSHOT</version>
+        <version>26.10.28-SNAPSHOT</version>
     </parent>
     <artifactId>gptool</artifactId>
     <name>GlobalPlatformPro CLI tool</name>
@@ -73,7 +73,7 @@
                     <plugin>
                         <groupId>org.codehaus.mojo</groupId>
                         <artifactId>build-helper-maven-plugin</artifactId>
-                        <version>3.6.1</version>
+                        <version>3.8.0</version>
                         <executions>
                             <execution>
                                 <id>windows-file-version</id>

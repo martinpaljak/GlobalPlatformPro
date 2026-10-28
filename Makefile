@@ -4,7 +4,7 @@ export LC_ALL := C.UTF-8
 export JAVA_HOME ?= /Library/Java/JavaVirtualMachines/zulu-21.jdk/Contents/Home
 
 MVN_OPTS = -Dmaven.javadoc.skip=true -Dmaven.test.skip=true -Dspotbugs.skip=true
-VERSIONS = org.codehaus.mojo:versions-maven-plugin:2.21.0
+VERSIONS = org.codehaus.mojo:versions-maven-plugin:2.23.0
 VERSION_RULES = -Dmaven.version.rules=file://$(shell pwd)/version-rules.xml
 
 SOURCES = $(shell find tlv library pace nextgen tool -name '*.java' -o -name 'pom.xml') pom.xml Makefile

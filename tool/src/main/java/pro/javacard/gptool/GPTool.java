@@ -138,20 +138,6 @@ public final class GPTool extends GPCommandLineInterface {
 
     // To keep basic gp.jar together with apdu4j app, this is just a minimalist wrapper
     public static void main(final String[] argv) {
-        // Jump to the next-gen tool before the legacy parser rejects nextgen-only options
-        if (Arrays.asList(argv).contains("--ng") || Arrays.asList(argv).contains("-ng")
-                || "true".equalsIgnoreCase(System.getenv("GP_NG"))) {
-            try {
-                var ext = ServiceLoader.load(ToolExtension.class).findFirst()
-                        .orElseThrow(() -> new IllegalStateException("nextgen module not available"));
-                System.exit(ext.run(argv));
-            } catch (UnsupportedClassVersionError | ServiceConfigurationError e) {
-                System.err.println("Error: -ng requires Java 21+ runtime (running on "
-                        + System.getProperty("java.version") + ")");
-                System.exit(1);
-            }
-        }
-
         var ret = 1;
 
         try {

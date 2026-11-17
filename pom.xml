@@ -358,15 +358,6 @@
     </dependencyManagement>
     <profiles>
         <profile>
-            <id>jdk21</id>
-            <activation>
-                <jdk>[21,)</jdk>
-            </activation>
-            <modules>
-                <module>nextgen</module>
-            </modules>
-        </profile>
-        <profile>
             <id>ide</id>
             <activation>
                 <file>

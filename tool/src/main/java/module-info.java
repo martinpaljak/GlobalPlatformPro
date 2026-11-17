@@ -16,6 +16,4 @@ module gptool {
     requires org.bouncycastle.provider;
     requires org.bouncycastle.pkix;
     requires org.slf4j;
-
-    uses pro.javacard.gp.ToolExtension;
 }

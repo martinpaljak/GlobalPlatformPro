@@ -45,7 +45,7 @@ public abstract class DMTokenizer {
                 data.write(0); // No token in LV chain and no tag in TLV case
             }
         }
-        return new CommandAPDU(apdu.getCLA(), apdu.getINS(), apdu.getP1(), apdu.getP2(), data.toByteArray()); // FIXME: Le handling
+        return new CommandAPDU(apdu.getCLA(), apdu.getINS(), apdu.getP1(), apdu.getP2(), data.toByteArray(), apdu.getNe());
     }
 
     protected byte[] dtbs(final CommandAPDU apdu) {

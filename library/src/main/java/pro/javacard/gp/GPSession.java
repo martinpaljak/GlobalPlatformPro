@@ -548,7 +548,7 @@ public final class GPSession {
         for (var i = 0; i < chunks.size(); i++) {
             final var last = i == chunks.size() - 1;
             final int p1 = last ? command.getP1() : command.getP1() | 0x80; // XXX: should check if instruction is eligible for this treatment
-            resp = channel.transmit(new CommandAPDU(wrapped.getCLA(), wrapped.getINS(), p1, wrapped.getP2(), chunks.get(i), 256));
+            resp = channel.transmit(new CommandAPDU(wrapped.getCLA(), wrapped.getINS(), p1, wrapped.getP2(), chunks.get(i), wrapped.getNe()));
             if (!last) {
                 GPException.check(resp);
             }
@@ -645,7 +645,7 @@ public final class GPSession {
             instanceAID = appletAID;
         }
         final var data = buildInstallData(packageAID, appletAID, instanceAID, privileges, installParams);
-        var command = new CommandAPDU(CLA_GP, INS_INSTALL, P1_INSTALL_AND_MAKE_SELECTABLE, 0x00, data);
+        var command = new CommandAPDU(CLA_GP, INS_INSTALL, P1_INSTALL_AND_MAKE_SELECTABLE, 0x00, data, 256);
         command = tokenizer.tokenize(command);
         final var response = transmitLV(command);
         GPException.check(response, "INSTALL [for install and make selectable] failed");
@@ -716,7 +716,7 @@ public final class GPSession {
 
         bo.write(0x00); // no extradition parameters
 
-        var command = new CommandAPDU(CLA_GP, INS_INSTALL, 0x10, 0x00, bo.toByteArray());
+        var command = new CommandAPDU(CLA_GP, INS_INSTALL, 0x10, 0x00, bo.toByteArray(), 256);
         command = tokenizer.tokenize(command);
         final var response = transmitLV(command);
         GPException.check(response, "INSTALL [for extradition] failed");
@@ -752,7 +752,7 @@ public final class GPSession {
             if (cmd.getINS() != (INS_STORE_DATA & 0xFF)) {
                 throw new IllegalArgumentException("Not a STORE DATA command: INS=" + "%02X".formatted(cmd.getINS()));
             }
-            final var numbered = new CommandAPDU(cmd.getCLA(), cmd.getINS(), cmd.getP1(), i, cmd.getData(), 256);
+            final var numbered = new CommandAPDU(cmd.getCLA(), cmd.getINS(), cmd.getP1(), i, cmd.getData(), (cmd.getP1() & 0x01) == 0x01 ? 256 : 0);
             results.add(GPException.check(transmit(numbered), "STORE DATA failed").getData());
         }
         return results;
@@ -791,7 +791,7 @@ public final class GPSession {
         bo.writeBytes(privileges);
         bo.write(0);
 
-        var command = new CommandAPDU(CLA_GP, INS_INSTALL, P1_INSTALL_FOR_MAKE_SELECTABLE, 0x00, bo.toByteArray());
+        var command = new CommandAPDU(CLA_GP, INS_INSTALL, P1_INSTALL_FOR_MAKE_SELECTABLE, 0x00, bo.toByteArray(), 256);
         command = tokenizer.tokenize(command);
         final var response = transmitLV(command);
         GPException.check(response, "INSTALL [for make selectable] failed");
@@ -816,7 +816,7 @@ public final class GPSession {
     // Delete file aid on the card. Delete dependencies as well if deleteDeps is true.
     public void deleteAID(final AID aid, final boolean deleteDeps) throws GPException {
         final var data = TLV.of(0x4F, aid.getBytes()).encode();
-        var command = new CommandAPDU(CLA_GP, INS_DELETE, 0x00, deleteDeps ? 0x80 : 0x00, data);
+        var command = new CommandAPDU(CLA_GP, INS_DELETE, 0x00, deleteDeps ? 0x80 : 0x00, data, 256);
         command = tokenizer.tokenize(command);
         final var response = transmitTLV(command);
         GPException.check(response, "DELETE failed");
@@ -839,7 +839,7 @@ public final class GPSession {
             fields.add(TLV.of(0xD2, ba(keyver))); // Key Version Number
         }
 
-        final var delete = new CommandAPDU(CLA_GP, INS_DELETE, 0x00, 0x00, TLV.encode(fields));
+        final var delete = new CommandAPDU(CLA_GP, INS_DELETE, 0x00, 0x00, TLV.encode(fields), 256);
         final var response = transmit(delete);
         // XXX: better message
         final var msg = "DELETE failed for key %s".formatted(keyver != null ? GPUtils.intString(keyver) : GPUtils.intString(keyid));
@@ -917,7 +917,7 @@ public final class GPSession {
             bo.writeBytes(encodeKey(cardKeys, keys, p));
         }
 
-        final var command = new CommandAPDU(CLA_GP, INS_PUT_KEY, P1, P2, bo.toByteArray());
+        final var command = new CommandAPDU(CLA_GP, INS_PUT_KEY, P1, P2, bo.toByteArray(), 256);
         final var response = transmit(command);
         GPException.check(response, "PUT KEY failed");
         // TODO: compare and complain

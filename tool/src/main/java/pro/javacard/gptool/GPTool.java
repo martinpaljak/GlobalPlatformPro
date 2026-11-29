@@ -247,7 +247,7 @@ public final class GPTool extends GPCommandLineInterface {
                 }
                 if (target != null) {
                     verbose("Selecting " + target);
-                    channel.transmit(new CommandAPDU(0x00, GPSession.INS_SELECT, 0x04, 0x00, target.getBytes()));
+                    channel.transmit(new CommandAPDU(0x00, GPSession.INS_SELECT, 0x04, 0x00, target.getBytes(), 256));
                 }
                 for (byte[] s : args.valuesOf(OPT_APDU).stream().map(APDUParsers::stringToAPDU).collect(Collectors.toList())) {
                     final var c = new CommandAPDU(s);

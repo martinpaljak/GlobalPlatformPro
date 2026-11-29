@@ -29,15 +29,14 @@ import pro.javacard.tlv.TLV;
 import pro.javacard.tlv.TLVs;
 import pro.javacard.tlv.TPath;
 
-import javax.crypto.SecretKey;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
+import java.security.Key;
 import java.security.MessageDigest;
-import java.security.PrivateKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.util.*;
 import java.util.function.Function;
@@ -1030,11 +1029,14 @@ public final class GPTool extends GPCommandLineInterface {
                 if (args.has(OPT_DAP_SIGNATURE)) {
                     signature = args.valueOf(OPT_DAP_SIGNATURE).value();
                 } else if (args.has(OPT_DAP_KEY)) {
-                    final var dapKey = args.valueOf(OPT_DAP_KEY);
-                    if (dapKey.getPrivate().isEmpty()) {
-                        throw new IllegalArgumentException("Invalid DAP key: " + dapKey);
+                    final var dapKey = args.valueOf(OPT_DAP_KEY).typed();
+                    final Key key = dapKey instanceof Secret s ? s.secretKey()
+                            : dapKey.getPrivate().orElseThrow(() -> new IllegalArgumentException("Invalid DAP key: " + dapKey));
+                    if (lfdbh == null) {
+                        lfdbh = DAPSigner.hash(key);
+                        verbose("Chose %s because DAP key is %s".formatted(lfdbh, dapKey));
                     }
-                    signature = DAPSigner.sign(capFile, dapKey.getPrivate().get(), Optional.ofNullable(lfdbh).orElse(GPData.LFDBH.SHA256));
+                    signature = DAPSigner.sign(capFile, key, lfdbh);
                 } else {
                     // TODO: have some xml/zip parsers for ease of use like existing capfile (but deprecate that)
                     if (!args.has(OPT_FORCE)) {

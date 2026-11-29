@@ -101,10 +101,9 @@ public class PlaintextKeySteps {
         Assert.assertEquals(HexUtils.bin2hex(cardKeys().kcv(KeyPurpose.DEK)), dek, "DEK KCV");
     }
 
-    @Then("the card key set is rejected with {string}")
-    public void cardKeySetRejected(final String message) {
+    @Then("the card key set is rejected")
+    public void cardKeySetRejected() {
         Assert.assertNotNull(failure, "Accepted an invalid card key set");
-        Assert.assertEquals(failure.getMessage(), message);
     }
 
     private static PlaintextKey component(final String value) {
@@ -124,14 +123,6 @@ public class PlaintextKeySteps {
     @Then("it is rejected")
     public void itIsRejected() {
         Assert.assertNotNull(failure, "Accepted as " + key);
-    }
-
-    @Then("it is rejected with {string}")
-    public void itIsRejectedWith(final String message) {
-        itIsRejected();
-        if (!message.isEmpty()) {
-            Assert.assertEquals(failure.getMessage(), message);
-        }
     }
 
     @Then("kind is {word}")

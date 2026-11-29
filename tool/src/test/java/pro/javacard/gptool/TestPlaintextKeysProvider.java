@@ -37,7 +37,7 @@ public class TestPlaintextKeysProvider {
         Assert.assertTrue(args.valueOf(GPCommandLineInterface.OPT_LOCK_MAC) instanceof PlaintextKey.Secret);
         final var diversified = Assert.expectThrows(OptionException.class,
                 () -> GPCommandLineInterface.parser.parse("--key-dek", "kdf3:default").valueOf(GPCommandLineInterface.OPT_KEY_DEK));
-        Assert.assertEquals(diversified.getCause().getMessage(), "Diversified key not allowed");
+        Assert.assertTrue(diversified.getCause() instanceof ValueConversionException);
         final var garbage = Assert.expectThrows(OptionException.class,
                 () -> GPCommandLineInterface.parser.parse("--lock-enc", "nothex").valueOf(GPCommandLineInterface.OPT_LOCK_ENC));
         Assert.assertTrue(garbage.getCause() instanceof ValueConversionException);

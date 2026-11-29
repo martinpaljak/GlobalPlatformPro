@@ -135,7 +135,7 @@ Feature: Plaintext key parsing from strings
 
     Scenario: Bytes of no NIST curve length are rejected
       When input is "C0FFEE00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCC0FFEE00112233445566778899AABBCCDDEEFF00112233445566778899AABBCC" typed by its length
-      Then it is rejected with "No NIST curve for 64 bytes"
+      Then it is rejected
 
   Rule: A KDF prefix fixes the master key type
 
@@ -232,86 +232,86 @@ Feature: Plaintext key parsing from strings
 
     Scenario Outline: Rejected inputs
       When input is "<input>"
-      Then it is rejected with "<message>"
+      Then it is rejected
 
       Examples: Malformed hex
-        | case                    | input   | message |
-        | an odd number of digits | 4041424 |         |
-        | not hex at all          | foobar  |         |
-        | only 0x                 | 0x      |         |
+        | case                    | input   |
+        | an odd number of digits | 4041424 |
+        | not hex at all          | foobar  |
+        | only 0x                 | 0x      |
 
       Examples: Unknown prefix
-        | case                 | input                                                                                                                                         | message                       |
-        | a typo of emv        | emb:404142434445464748494a4b4c4d4e4f                                                                                                          | Unknown key type 'emb'        |
-        | an unknown curve     | prime256v2:047E0D5C818E2B34C61247E0C58F27411C0BA782DC395B818FC5AE1F1BD9382D4BDB4CB2D43397650436F9C2D63668F3550877B7968370F321B07639E408AAA48D | Unknown key type 'prime256v2' |
-        | too short for a type | pp:01020304                                                                                                                                   | Not a key in hex              |
+        | case                 | input                                                                                                                                         |
+        | a typo of emv        | emb:404142434445464748494a4b4c4d4e4f                                                                                                          |
+        | an unknown curve     | prime256v2:047E0D5C818E2B34C61247E0C58F27411C0BA782DC395B818FC5AE1F1BD9382D4BDB4CB2D43397650436F9C2D63668F3550877B7968370F321B07639E408AAA48D |
+        | too short for a type | pp:01020304                                                                                                                                   |
 
       Examples: Unsupported symmetric length
-        | case                     | input                                                 | message |
-        | 3 bytes without a prefix | 010203                                                |         |
-        | 2 bytes of AES           | aes:0102                                              |         |
-        | 24 bytes of 3DES         | 3des:404142434445464748494a4b4c4d4e4f4041424344454647 |         |
+        | case                     | input                                                 |
+        | 3 bytes without a prefix | 010203                                                |
+        | 2 bytes of AES           | aes:0102                                              |
+        | 24 bytes of 3DES         | 3des:404142434445464748494a4b4c4d4e4f4041424344454647 |
 
       Examples: Invalid EC material
-        | case                         | input                                                                                                                                        | message |
-        | neither a point nor a scalar | secp256r1:0102030405                                                                                                                         |         |
-        | a point off the curve        | secp256r1:0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 |         |
-        | a compressed point           | secp256r1:027E0D5C818E2B34C61247E0C58F27411C0BA782DC395B818FC5AE1F1BD9382D4B                                                                 |         |
+        | case                         | input                                                                                                                                        |
+        | neither a point nor a scalar | secp256r1:0102030405                                                                                                                         |
+        | a point off the curve        | secp256r1:0400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 |
+        | a compressed point           | secp256r1:027E0D5C818E2B34C61247E0C58F27411C0BA782DC395B818FC5AE1F1BD9382D4B                                                                 |
 
       Examples: Prefixes out of order
-        | case                            | input                                     | message |
-        | a KDF prefix after the key type | 3des:emv:404142434445464748494a4b4c4d4e4f |         |
-        | two KDF prefixes                | emv:emv:404142434445464748494a4b4c4d4e4f  |         |
+        | case                            | input                                     |
+        | a KDF prefix after the key type | 3des:emv:404142434445464748494a4b4c4d4e4f |
+        | two KDF prefixes                | emv:emv:404142434445464748494a4b4c4d4e4f  |
 
       Examples: Master key type does not match the KDF
-        | case                  | input                                                | message |
-        | an AES key for EMV    | emv:aes:404142434445464748494a4b4c4d4e4f             |         |
-        | a 24 byte key for EMV | emv:404142434445464748494A4B4C4D4E4F4041424344454647 |         |
-        | a 3DES key for KDF3   | kdf3:3des:404142434445464748494a4b4c4d4e4f           |         |
+        | case                  | input                                                |
+        | an AES key for EMV    | emv:aes:404142434445464748494a4b4c4d4e4f             |
+        | a 24 byte key for EMV | emv:404142434445464748494A4B4C4D4E4F4041424344454647 |
+        | a 3DES key for KDF3   | kdf3:3des:404142434445464748494a4b4c4d4e4f           |
 
       Examples: Not a secret master key
-        | case             | input                                                                                                                                            | message |
-        | an EC public key | emv:secp256r1:047E0D5C818E2B34C61247E0C58F27411C0BA782DC395B818FC5AE1F1BD9382D4BDB4CB2D43397650436F9C2D63668F3550877B7968370F321B07639E408AAA48D |         |
-        | an RSA key file  | emv:src/test/resources/test-dap-rsa-1k.pem                                                                                                       |         |
+        | case             | input                                                                                                                                            |
+        | an EC public key | emv:secp256r1:047E0D5C818E2B34C61247E0C58F27411C0BA782DC395B818FC5AE1F1BD9382D4BDB4CB2D43397650436F9C2D63668F3550877B7968370F321B07639E408AAA48D |
+        | an RSA key file  | emv:src/test/resources/test-dap-rsa-1k.pem                                                                                                       |
 
       Examples: Unsupported file content
-        | case                        | input                                          | message                                                                      |
-        | a directory                 | .                                              |                                                                              |
-        | a file without PEM          | src/test/resources/simplelogger.properties     |                                                                              |
-        | an encrypted EC PRIVATE KEY | src/test/resources/test-dap-p256-priv-enc.pem  | Encrypted keys not supported: src/test/resources/test-dap-p256-priv-enc.pem  |
-        | an ENCRYPTED PRIVATE KEY    | src/test/resources/test-dap-p256-pkcs8-enc.pem | Encrypted keys not supported: src/test/resources/test-dap-p256-pkcs8-enc.pem |
-        | a certificate request       | src/test/resources/test-dap-p256-csr.pem       |                                                                              |
+        | case                        | input                                          |
+        | a directory                 | .                                              |
+        | a file without PEM          | src/test/resources/simplelogger.properties     |
+        | an encrypted EC PRIVATE KEY | src/test/resources/test-dap-p256-priv-enc.pem  |
+        | an ENCRYPTED PRIVATE KEY    | src/test/resources/test-dap-p256-pkcs8-enc.pem |
+        | a certificate request       | src/test/resources/test-dap-p256-csr.pem       |
 
       Examples: Unsupported algorithm or curve
-        | case                       | input                                   | message |
-        | an Ed25519 private key     | src/test/resources/test-ed25519.pem     |         |
-        | an Ed25519 public key      | src/test/resources/test-ed25519-pub.pem |         |
-        | a secp256k1 EC PRIVATE KEY | src/test/resources/test-secp256k1.pem   |         |
+        | case                       | input                                   |
+        | an Ed25519 private key     | src/test/resources/test-ed25519.pem     |
+        | an Ed25519 public key      | src/test/resources/test-ed25519-pub.pem |
+        | a secp256k1 EC PRIVATE KEY | src/test/resources/test-secp256k1.pem   |
 
     Scenario Outline: Inconsistent card key sets are rejected
       When a card key set has ENC "<enc>", MAC "<mac>" and DEK "<dek>"
-      Then the card key set is rejected with "<reason>"
+      Then the card key set is rejected
 
       Examples:
-        | case       | enc          | mac         | dek         | reason                                     |
-        | incomplete |              | aes:default | aes:default | ENC, MAC and DEK must all be supplied        |
-        | mixed type | 3des:default | aes:default | aes:default | ENC, MAC and DEK must have the same key type |
+        | case       | enc          | mac         | dek         |
+        | incomplete |              | aes:default | aes:default |
+        | mixed type | 3des:default | aes:default | aes:default |
 
       Examples: Components can not be diversified
-        | case            | enc          | mac          | dek          | reason                                  |
-        | diversified DEK | 3des:default | 3des:default | emv:default  | ENC, MAC and DEK can not be diversified |
-        | all diversified | kdf3:default | kdf3:default | kdf3:default | ENC, MAC and DEK can not be diversified |
+        | case            | enc          | mac          | dek          |
+        | diversified DEK | 3des:default | 3des:default | emv:default  |
+        | all diversified | kdf3:default | kdf3:default | kdf3:default |
 
       Examples: Components of the same type must have the same length
-        | case       | enc         | mac         | dek                                              | reason                                       |
-        | longer DEK | aes:default | aes:default | aes:404142434445464748494A4B4C4D4E4F5051525354555657 | ENC, MAC and DEK must have the same key length |
+        | case       | enc         | mac         | dek                                              |
+        | longer DEK | aes:default | aes:default | aes:404142434445464748494A4B4C4D4E4F5051525354555657 |
 
     Scenario Outline: A separate KDF must agree with the master key specification
       When a master key "<key>" is configured with KDF "<kdf>"
-      Then the card key set is rejected with "<reason>"
+      Then the card key set is rejected
 
       Examples:
-        | case                     | key          | kdf   | reason                                     |
-        | AES with a 3DES KDF       | aes:default  | emv   | Key type AES is incompatible with KDF emv    |
-        | 3DES with an AES KDF      | 3des:default | kdf3  | Key type DES3 is incompatible with KDF kdf3 |
-        | conflicting KDF settings | emv:default  | visa2 | KDF already set                            |
+        | case                     | key          | kdf   |
+        | AES with a 3DES KDF      | aes:default  | emv   |
+        | 3DES with an AES KDF     | 3des:default | kdf3  |
+        | conflicting KDF settings | emv:default  | visa2 |

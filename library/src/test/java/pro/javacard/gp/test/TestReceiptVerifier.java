@@ -8,11 +8,23 @@ import apdu4j.core.ResponseAPDU;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import pro.javacard.capfile.AID;
+import pro.javacard.gp.GPCrypto;
+import pro.javacard.gp.GPCurve;
 import pro.javacard.gp.GPDataException;
+import pro.javacard.gp.GPUtils;
 import pro.javacard.gp.Receipt;
 import pro.javacard.gp.ReceiptVerifier;
 import pro.javacard.gp.ReceiptVerifier.AESReceiptVerifier;
 import pro.javacard.gp.ReceiptVerifier.DESReceiptVerifier;
+import pro.javacard.gp.ReceiptVerifier.ECReceiptVerifier;
+import pro.javacard.gp.ReceiptVerifier.RSAReceiptVerifier;
+import pro.javacard.tlv.LV;
+
+import java.security.KeyPairGenerator;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
+import java.util.Arrays;
 
 public class TestReceiptVerifier {
     private static final AID PKG = new AID("0102030405");
@@ -20,9 +32,20 @@ public class TestReceiptVerifier {
     private static final AID SSD = new AID("D2330000007737444D");
     private static final byte[] AES_KEY = HexUtils.hex2bin("22222222222222222222222222222222");
     private static final byte[] DES_KEY = HexUtils.hex2bin("33333333333333333333333333333333");
+    private static final byte[] COUNTER = HexUtils.hex2bin("0001");
 
     private static Receipt receipt(final String hex, final byte[] context) {
         return new Receipt(new ResponseAPDU(HexUtils.hex2bin(hex)), context);
+    }
+
+    private static void check(final ReceiptVerifier verifier, final byte[] signature) {
+        final var confirmation = LV.encode(signature, COUNTER, null);
+        final var hex = HexUtils.bin2hex(LV.encode(confirmation)) + "9000";
+        Assert.assertTrue(verifier.verify(receipt(hex, ReceiptVerifier.delete(PKG))));
+        Assert.assertFalse(verifier.verify(receipt(hex, ReceiptVerifier.delete(APP))));
+        Assert.assertFalse(verifier.verify(receipt("009000", ReceiptVerifier.delete(PKG))));
+        final var shorter = LV.encode(Arrays.copyOf(signature, signature.length - 1), COUNTER, null);
+        Assert.assertFalse(verifier.verify(receipt(HexUtils.bin2hex(LV.encode(shorter)) + "9000", ReceiptVerifier.delete(PKG))));
     }
 
     @Test
@@ -43,6 +66,47 @@ public class TestReceiptVerifier {
         final var delete = receipt("0D08A5E2AFBF2DBF757502000E009000", ReceiptVerifier.delete(PKG));
         Assert.assertTrue(verifier.verify(delete));
         Assert.assertFalse(new DESReceiptVerifier(AES_KEY).verify(delete));
+    }
+
+    @Test
+    public void testRSAAndEC() throws Exception {
+        final var data = GPUtils.concatenate(LV.encode(COUNTER, null), ReceiptVerifier.delete(PKG));
+        for (final var bits : new int[] { 1024, 1536, 2048 }) {
+            final var gen = KeyPairGenerator.getInstance("RSA");
+            gen.initialize(bits);
+            final var pair = gen.generateKeyPair();
+            check(new RSAReceiptVerifier((RSAPublicKey) pair.getPublic()), GPCrypto.rsa_sign((RSAPrivateKey) pair.getPrivate(), data));
+        }
+        for (final var curve : GPCurve.values()) {
+            final var gen = KeyPairGenerator.getInstance("EC", GPCrypto.BC);
+            gen.initialize(curve.parameters());
+            final var pair = gen.generateKeyPair();
+            check(new ECReceiptVerifier((ECPublicKey) pair.getPublic(), false), GPCrypto.ecdsa_plain(pair.getPrivate(), data));
+        }
+    }
+
+    @Test
+    public void testECFromCard() throws Exception {
+        try (var pem = getClass().getResourceAsStream("/test-dap-p256-pub.pem")) {
+            final var key = (ECPublicKey) GPCrypto.pem2PublicKey(pem);
+            final var verifier = new ECReceiptVerifier(key, false);
+            final var load = receipt(
+                    "4540CB82EC97BF61E30ACF5C0C054B3C891D83DD3B5C1A460B26F4247347E474C2E5AC06AD7338B7526A088D90FF90D94BC1C47F344F71CEFFEDDAC4AD1F3514F1E4020000009000",
+                    ReceiptVerifier.load(PKG, new AID("D233000000444D3031")));
+            Assert.assertTrue(verifier.verify(load));
+            final var stripped = receipt(
+                    "443FFA104ED6876378B8FE5AECC16498A8BDD03F0B08F664BE9500762B24C1BAA21A3B1466D225DC45167ABECC4F922CEBEF07E6F337C8B0F48D0BD6ED6F19D0A5020001009000",
+                    ReceiptVerifier.delete(PKG));
+            // Lenient verification of receipts from SmartCafe Expert 7 with a stripped leading zero
+            Assert.assertEquals(stripped.signature().length, 63);
+            Assert.assertTrue(verifier.verify(stripped));
+            Assert.assertTrue(verifier.verify(receipt(
+                    "443F653BFA63092FC5716BFBA286E07227C4CDEEC8978F346B313FFC0A507A6A5EC333EB409E0A11F6A132C5D6352A8BD2F264EC2458197FE8BAB09F6B60E8E6BB020034009000",
+                    ReceiptVerifier.load(PKG, new AID("D233000000444D3031")))));
+            Assert.assertFalse(GPCrypto.ecdsa_plain_verify(key, stripped.data(), new byte[64]));
+            Assert.assertFalse(new ECReceiptVerifier(key, true).verify(stripped));
+            Assert.assertFalse(GPCrypto.ecdsa_plain_verify(key, ReceiptVerifier.delete(APP), stripped.signature(), false));
+        }
     }
 
     @Test

@@ -145,7 +145,7 @@ abstract class GPCommandLineInterface {
             .describedAs("PEM or hex");
     protected static OptionSpec<HexBytes> OPT_DM_TOKEN = parser.accepts("dm-token", "Delegated Management token").availableUnless(OPT_DM_KEY).withRequiredArg()
             .ofType(HexBytes.class).describedAs("token");
-    protected static OptionSpec<PlaintextKey> OPT_RECEIPT_KEY = parser.accepts("receipt-key", "Receipt verification key (AES or 3DES)").withRequiredArg()
+    protected static OptionSpec<PlaintextKey> OPT_RECEIPT_KEY = parser.accepts("receipt-key", "Receipt verification key").withRequiredArg()
             .ofType(PlaintextKey.class).describedAs("key");
 
     // SSD-s

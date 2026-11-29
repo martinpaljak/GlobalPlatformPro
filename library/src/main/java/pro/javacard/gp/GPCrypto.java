@@ -22,6 +22,9 @@ import org.bouncycastle.openssl.PEMKeyPair;
 import org.bouncycastle.openssl.PEMParser;
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
@@ -40,12 +43,15 @@ import java.security.interfaces.ECKey;
 import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
 import java.util.Arrays;
 
 // Various cryptographic primitives used for secure channel or plaintext keys
 public final class GPCrypto {
+    private static final Logger log = LoggerFactory.getLogger(GPCrypto.class);
+
     private GPCrypto() {}
 
     private static final byte[] one_bytes_16 = new byte[] { 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01 };
@@ -281,12 +287,27 @@ public final class GPCrypto {
         }
     }
 
+    public static boolean rsa_verify(final RSAPublicKey key, final byte[] dtbs, final byte[] signature) throws GeneralSecurityException {
+        final var keylen = (key.getModulus().bitLength() + 7) / 8;
+        if (signature.length != keylen) {
+            return false;
+        }
+        final var verifier = keylen == 128 ? Signature.getInstance("SHA1withRSA") : rsa_pss();
+        verifier.initVerify(key);
+        verifier.update(dtbs);
+        return verifier.verify(signature);
+    }
+
+    private static Signature rsa_pss() throws GeneralSecurityException {
+        final var mgf = MGF1ParameterSpec.SHA256;
+        final var signature = Signature.getInstance("RSASSA-PSS");
+        signature.setParameter(new PSSParameterSpec(mgf.getDigestAlgorithm(), "MGF1", mgf, 32, PSSParameterSpec.TRAILER_FIELD_BC));
+        return signature;
+    }
+
     public static byte[] rsa_scheme2(final RSAPrivateKey key, final byte[] dtbs) throws GeneralSecurityException {
         // B.3.2 Scheme2 of RSA keys above 1k
-        final var mgf = MGF1ParameterSpec.SHA256;
-        final var spec = new PSSParameterSpec(mgf.getDigestAlgorithm(), "MGF1", mgf, 32, PSSParameterSpec.TRAILER_FIELD_BC);
-        final Signature signer = Signature.getInstance("RSASSA-PSS");
-        signer.setParameter(spec);
+        final var signer = rsa_pss();
         signer.initSign(key);
         signer.update(dtbs);
         return signer.sign();
@@ -316,13 +337,40 @@ public final class GPCrypto {
     }
 
     public static boolean ecdsa_plain_verify(final ECPublicKey key, final byte[] dtbs, final byte[] signature) throws GeneralSecurityException {
-        if (signature.length != 2 * GPCurve.of(key).orderLength()) {
+        return ecdsa_plain_verify(key, dtbs, signature, true);
+    }
+
+    public static boolean ecdsa_plain_verify(final ECPublicKey key, final byte[] dtbs, final byte[] signature, final boolean strict)
+            throws GeneralSecurityException {
+        final var len = GPCurve.of(key).orderLength();
+        if (signature.length == 2 * len) {
+            if (!inRange(key, Arrays.copyOf(signature, len)) || !inRange(key, Arrays.copyOfRange(signature, len, 2 * len))) {
+                return false;
+            }
+            final var verifier = Signature.getInstance(ecdsa(key), BC);
+            verifier.initVerify(key);
+            verifier.update(dtbs);
+            return verifier.verify(rs2der(signature));
+        }
+        if (strict || signature.length > 2 * len) {
             return false;
         }
-        final var verifier = Signature.getInstance(ecdsa(key), BC);
-        verifier.initVerify(key);
-        verifier.update(dtbs);
-        return verifier.verify(rs2der(signature));
+        // XXX: for cards that strip leading zeroes from r or s
+        for (var i = Math.max(0, signature.length - len); i <= Math.min(len, signature.length); i++) {
+            final var rs = new byte[2 * len];
+            System.arraycopy(signature, 0, rs, len - i, i);
+            System.arraycopy(signature, i, rs, 2 * len - (signature.length - i), signature.length - i);
+            if (ecdsa_plain_verify(key, dtbs, rs, true)) {
+                log.warn("ECDSA signature is {} bytes instead of {}", signature.length, 2 * len);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean inRange(final ECPublicKey key, final byte[] value) {
+        final var v = new BigInteger(1, value);
+        return v.signum() > 0 && v.compareTo(key.getParams().getOrder()) < 0;
     }
 
     // Get a public key from a PEM file, either public key or keypair

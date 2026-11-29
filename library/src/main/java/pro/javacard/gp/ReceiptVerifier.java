@@ -6,6 +6,9 @@ package pro.javacard.gp;
 import pro.javacard.capfile.AID;
 
 import java.io.ByteArrayOutputStream;
+import java.security.GeneralSecurityException;
+import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPublicKey;
 import java.util.Arrays;
 
 @FunctionalInterface
@@ -36,6 +39,42 @@ public interface ReceiptVerifier {
         @Override
         public boolean verify(final Receipt receipt) {
             return Arrays.equals(GPCrypto.mac_des_3des(des_key, receipt.data(), new byte[8]), receipt.signature());
+        }
+    }
+
+    class RSAReceiptVerifier implements ReceiptVerifier {
+        private final RSAPublicKey publicKey;
+
+        public RSAReceiptVerifier(final RSAPublicKey publicKey) {
+            this.publicKey = publicKey;
+        }
+
+        @Override
+        public boolean verify(final Receipt receipt) {
+            try {
+                return GPCrypto.rsa_verify(publicKey, receipt.data(), receipt.signature());
+            } catch (GeneralSecurityException e) {
+                throw new GPException("Can not verify receipt: " + e.getMessage(), e);
+            }
+        }
+    }
+
+    class ECReceiptVerifier implements ReceiptVerifier {
+        private final ECPublicKey publicKey;
+        private final boolean strict;
+
+        public ECReceiptVerifier(final ECPublicKey publicKey, final boolean strict) {
+            this.publicKey = publicKey;
+            this.strict = strict;
+        }
+
+        @Override
+        public boolean verify(final Receipt receipt) {
+            try {
+                return GPCrypto.ecdsa_plain_verify(publicKey, receipt.data(), receipt.signature(), strict);
+            } catch (GeneralSecurityException e) {
+                throw new GPException("Can not verify receipt: " + e.getMessage(), e);
+            }
         }
     }
 

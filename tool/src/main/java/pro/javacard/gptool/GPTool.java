@@ -38,7 +38,9 @@ import java.security.GeneralSecurityException;
 import java.security.Key;
 import java.security.MessageDigest;
 import java.security.interfaces.ECPrivateKey;
+import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
 import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -302,7 +304,7 @@ public final class GPTool extends GPCommandLineInterface {
             }
 
             if (args.has(OPT_RECEIPT_KEY)) {
-                final var verifier = receiptVerifier(args.valueOf(OPT_RECEIPT_KEY).typed());
+                final var verifier = receiptVerifier(args.valueOf(OPT_RECEIPT_KEY).typed(), args.has(OPT_SAD));
                 final var force = args.has(OPT_FORCE);
                 gp.setVerifier(receipt -> {
                     if (!receipt.isPresent()) {
@@ -1229,12 +1231,17 @@ public final class GPTool extends GPCommandLineInterface {
         return Arrays.stream(yes).anyMatch(args::has);
     }
 
-    private static ReceiptVerifier receiptVerifier(final PlaintextKey key) {
+    private static ReceiptVerifier receiptVerifier(final PlaintextKey key, final boolean strict) {
         if (key instanceof Secret s) {
             final var secret = s.secretKey().getEncoded();
             return s.type() == GPKeyInfo.GPKey.DES3 ? new ReceiptVerifier.DESReceiptVerifier(secret) : new ReceiptVerifier.AESReceiptVerifier(secret);
         }
-        throw new IllegalArgumentException("Unsupported key type for receipts: " + key);
+        final var publicKey = key.getPublic().orElseThrow(() -> new IllegalArgumentException("Unsupported key type for receipts: " + key));
+        if (publicKey instanceof RSAPublicKey rsaKey) {
+            return new ReceiptVerifier.RSAReceiptVerifier(rsaKey);
+        } else {
+            return new ReceiptVerifier.ECReceiptVerifier((ECPublicKey) publicKey, strict);
+        }
     }
 
     static void verbose(String s) {

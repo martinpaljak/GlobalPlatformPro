@@ -612,7 +612,6 @@ public final class GPSession {
         command = tokenizer.tokenize(command);
         var response = transmitLV(command);
         GPException.check(response, "INSTALL [for load] failed");
-        verifier.check(response, ReceiptVerifier.load(pkg, targetDomain));
 
         // Construct load block
         final var loadBlock = new ByteArrayOutputStream();
@@ -635,6 +634,7 @@ public final class GPSession {
             response = transmit(load);
             GPException.check(response, "LOAD failed");
         }
+        verifier.check(response, ReceiptVerifier.load(pkg, targetDomain));
         // Mark the registry as dirty
         dirty = true;
     }

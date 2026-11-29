@@ -506,7 +506,7 @@ public final class GPTool extends GPCommandLineInterface {
                     } else if (kv instanceof Secret s) {
                         gp.putKey(s.secretKey(), keyVersion, replace);
                     } else {
-                        throw new IllegalArgumentException("Only public and secret keys are supported for put-key");
+                        throw new IllegalArgumentException("Unsupported key type for put-key: " + kv);
                     }
                 }
 

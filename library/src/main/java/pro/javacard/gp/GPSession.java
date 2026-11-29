@@ -859,31 +859,13 @@ public final class GPSession {
 
     public static byte[] encodeKey(final GPCardKeys dek, final byte[] other, final GPKeyInfo.GPKey type, final byte[] sessionContext) {
         try {
-            final var baos = new ByteArrayOutputStream();
-            if (type == GPKey.AES) {
-                // Pad with random
-                final var n = 16 * ((other.length + 15) / 16);
-                final byte[] plaintext = GPCrypto.random(n);
-                System.arraycopy(other, 0, plaintext, 0, other.length);
+            // Pad with random
+            final var n = dek.getKeyInfo().getType() == GPKey.AES ? 16 * ((other.length + 15) / 16) : other.length;
+            final byte[] plaintext = GPCrypto.random(n);
+            System.arraycopy(other, 0, plaintext, 0, other.length);
 
-                final var cgram = dek.encrypt(plaintext, sessionContext);
-                final byte[] kcv = GPCrypto.kcv_aes(other);
-                baos.write(GPKey.AES.getType());
-                baos.write(cgram.length + 1); // +1 for actual length
-                baos.write(other.length);
-                baos.writeBytes(cgram);
-                baos.write(kcv.length);
-                baos.writeBytes(kcv);
-            } else if (type == GPKey.DES3) {
-                final var cgram = dek.encrypt(other, sessionContext);
-                final byte[] kcv = GPCrypto.kcv_3des(other);
-                baos.write(GPKey.DES3.getType());
-                baos.write(cgram.length); // Length
-                baos.writeBytes(cgram);
-                baos.write(kcv.length);
-                baos.writeBytes(kcv);
-            }
-            return baos.toByteArray();
+            final var kcv = type == GPKey.AES ? GPCrypto.kcv_aes(other) : GPCrypto.kcv_3des(other);
+            return encodeKey(dek, type, other.length, dek.encrypt(plaintext, sessionContext), kcv);
         } catch (GeneralSecurityException e) {
             throw new GPException("Could not wrap key", e);
         }
@@ -891,31 +873,26 @@ public final class GPSession {
 
     private byte[] encodeKey(final GPCardKeys dek, final GPCardKeys other, final KeyPurpose p) {
         try {
-            final var baos = new ByteArrayOutputStream();
-            if (other.getKeyInfo().getType() == GPKey.AES) {
-                final var cgram = dek.encryptKey(other, p, sessionContext);
-                final var kcv = other.kcv(p);
-
-                baos.write(GPKey.AES.getType());
-                baos.write(cgram.length + 1); // +1 for actual length
-                baos.write(other.getKeyInfo().getLength()); // Actual key length
-                baos.writeBytes(cgram);
-                baos.write(kcv.length);
-                baos.writeBytes(kcv);
-            } else if (other.getKeyInfo().getType() == GPKey.DES3) {
-                final var cgram = dek.encryptKey(other, p, sessionContext);
-                final var kcv = other.kcv(p);
-
-                baos.write(GPKey.DES3.getType());
-                baos.write(cgram.length); // Length
-                baos.writeBytes(cgram);
-                baos.write(kcv.length);
-                baos.writeBytes(kcv);
-            }
-            return baos.toByteArray();
+            final var info = other.getKeyInfo();
+            return encodeKey(dek, info.getType(), info.getLength(), dek.encryptKey(other, p, sessionContext), other.kcv(p));
         } catch (GeneralSecurityException e) {
             throw new GPException("Could not wrap key", e);
         }
+    }
+
+    private static byte[] encodeKey(final GPCardKeys dek, final GPKey type, final int length, final byte[] cgram, final byte[] kcv) {
+        final var baos = new ByteArrayOutputStream();
+        baos.write(type.getType());
+        if (dek.getKeyInfo().getType() == GPKey.AES) {
+            baos.write(cgram.length + 1); // +1 for actual length
+            baos.write(length); // Actual key length
+        } else {
+            baos.write(cgram.length); // Length
+        }
+        baos.writeBytes(cgram);
+        baos.write(kcv.length);
+        baos.writeBytes(kcv);
+        return baos.toByteArray();
     }
 
     public void putKeys(final GPCardKeys keys, final boolean replace) throws GPException {
@@ -1000,7 +977,7 @@ public final class GPSession {
                 logger.info("PUT KEY KCV: {}", HexUtils.bin2hex(GPCrypto.kcv_aes(sk.getEncoded())));
                 bo.writeBytes(encodeKey(cardKeys, sk.getEncoded(), GPKey.AES, sessionContext));
             } else {
-                throw new IllegalArgumentException("Only 3DES and AES symmetric keys are supported: " + sk.getAlgorithm());
+                throw new IllegalArgumentException("Unsupported key type for PUT KEY: " + sk.getAlgorithm());
             }
         }
 

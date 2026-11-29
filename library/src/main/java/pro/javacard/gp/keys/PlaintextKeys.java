@@ -104,108 +104,31 @@ public final class PlaintextKeys extends GPCardKeys {
         return k;
     }
 
-    public static Optional<PlaintextKeys> fromBytes(final byte[] enc, final byte[] mac, final byte[] dek, final byte[] mk, final String kdf, final byte[] kdd,
-            final int ver) {
-        if ((enc != null || mac != null || dek != null) && (enc == null || mac == null || dek == null || mk != null)) {
-            throw new IllegalArgumentException("Either all or nothing of enc/mac/dek keys must be set, and no mk at the same time!");
-        }
-
-        if (enc != null && mac != null && dek != null) {
-            logger.trace("Using three individual keys");
-            final byte[] encbytes = validateKey(enc);
-            final byte[] macbytes = validateKey(mac);
-            final byte[] dekbytes = validateKey(dek);
-
-            final PlaintextKeys keys = PlaintextKeys.fromKeys(encbytes, macbytes, dekbytes);
-            if (ver != 0) {
-                keys.setVersion(ver);
-            }
-            if (kdf != null) {
-                logger.warn("Different keys and using derivation, is this right?");
-                keys.setDiversifier(kdf);
-            }
-            return Optional.of(keys);
-        } else if (mk != null) {
-            logger.trace("Using a master key");
-            final byte[] master = validateKey(mk);
-            final PlaintextKeys keys = PlaintextKeys.fromMasterKey(master);
-            if (kdf != null) {
-                keys.setDiversifier(kdf);
-            } else {
-                logger.warn("Using master key without derivation, is this right?");
-            }
-
-            // If the actual KDD does not match for some reason what is returned by the card, allow for easy override
-            if (kdd != null) {
-                keys.kdd = kdd.clone();
-            }
-            if (ver != 0) {
-                keys.setVersion(ver);
-            }
-            return Optional.of(keys);
-        } else {
-            return Optional.empty();
-        }
-    }
-
-    public static Optional<PlaintextKeys> fromStrings(String enc, String mac, String dek, String mk, String div, String kdd, String ver) {
-        if ((enc != null || mac != null || dek != null) && (enc == null || mac == null || dek == null || mk != null)) {
-            throw new IllegalArgumentException("Either all or nothing of enc/mac/dek keys must be set, and no mk at the same time!");
-        }
-        if (enc != null && mac != null && dek != null) {
-            logger.trace("Using three individual keys");
-            final byte[] encbytes = validateKey(HexUtils.stringToBin(enc));
-            final byte[] macbytes = validateKey(HexUtils.stringToBin(mac));
-            final byte[] dekbytes = validateKey(HexUtils.stringToBin(dek));
-
-            final PlaintextKeys keys = PlaintextKeys.fromKeys(encbytes, macbytes, dekbytes);
-            if (ver != null) {
-                keys.setVersion(GPUtils.intValue(ver));
-            }
-            if (div != null) {
-                final var kdf = kdf_templates.getOrDefault(div, div);
-                logger.warn("Different keys and using derivation, is this right?");
-                keys.setDiversifier(kdf);
-            }
-            return Optional.of(keys);
-        } else if (mk != null) {
-            logger.trace("Using a master key");
-            final byte[] master = validateKey(HexUtils.stringToBin(mk));
-            final PlaintextKeys keys = PlaintextKeys.fromMasterKey(master);
-            if (div != null) {
-                keys.setDiversifier(kdf_templates.getOrDefault(div, div));
-            } else {
-                logger.warn("Using master key without derivation, is this right?");
-            }
-
-            // If the actual KDD does not match for some reason what is returned by the card, allow for easy override
-            if (kdd != null) {
-                keys.kdd = HexUtils.stringToBin(kdd);
-            }
-            if (ver != null) {
-                keys.setVersion(GPUtils.intValue(ver));
-            }
-            return Optional.of(keys);
-        } else {
-            return Optional.empty();
-        }
-    }
-
     // Returns empty if no variables present, throws illegal argument if variable invalid
     public static Optional<PlaintextKeys> fromEnvironment(final Map<String, String> env, final String prefix) {
-        final var enc = env.get(prefix + "_ENC");
-        final var mac = env.get(prefix + "_MAC");
-        final var dek = env.get(prefix + "_DEK");
-        final var mk = env.get(prefix);
-        var div = env.get(prefix + "_KDF");
-        if (div != null) {
-            div = kdf_templates.getOrDefault(div, div);
+        final var master = Optional.ofNullable(env.get(prefix)).map(PlaintextKey::valueOf);
+        final var parts = Stream.of("_ENC", "_MAC", "_DEK").map(n -> env.get(prefix + n)).filter(Objects::nonNull).map(PlaintextKey::valueOf).toList();
+        final PlaintextKeys keys;
+        if (master.isPresent() && parts.isEmpty()) {
+            keys = fromMasterKey(master.get());
+        } else if (master.isEmpty() && parts.size() == 3) {
+            keys = fromKeys(parts.get(0), parts.get(1), parts.get(2));
+        } else if (master.isEmpty() && parts.isEmpty()) {
+            return Optional.empty();
+        } else {
+            throw new IllegalArgumentException("Either all or nothing of enc/mac/dek keys must be set, and no mk at the same time!");
         }
-        final var kdd = env.get(prefix + "_KDD");
-        final var ver = env.get(prefix + "_VER");
-        final var r = fromStrings(enc, mac, dek, mk, div, kdd, ver);
-        r.ifPresent(keys -> logger.debug("Got keys from environment, prefix=" + prefix));
-        return r;
+        Optional.ofNullable(env.get(prefix + "_KDF")).ifPresent(keys::setDiversifier);
+        Optional.ofNullable(env.get(prefix + "_KDD")).ifPresent(kdd -> keys.kdd = HexUtils.stringToBin(kdd));
+        Optional.ofNullable(env.get(prefix + "_VER")).ifPresent(ver -> keys.setVersion(GPUtils.intValue(ver)));
+        if (master.isPresent() && keys.kdf_template == null) {
+            logger.warn("Using master key without derivation, is this right?");
+        }
+        if (master.isEmpty() && keys.kdf_template != null) {
+            logger.warn("Different keys and using derivation, is this right?");
+        }
+        logger.debug("Got keys from environment, prefix=" + prefix);
+        return Optional.of(keys);
     }
 
     public static PlaintextKeys fromMasterKey(final byte[] master) {
@@ -487,7 +410,7 @@ public final class PlaintextKeys extends GPCardKeys {
                 throw new IllegalArgumentException("Key type " + keyType + " is incompatible with KDF " + name);
             }
         }
-        this.kdf_template = template;
+        this.kdf_template = kdf_templates.getOrDefault(template, template);
     }
 
     @Override

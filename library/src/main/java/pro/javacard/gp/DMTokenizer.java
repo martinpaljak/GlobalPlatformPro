@@ -12,6 +12,7 @@ import pro.javacard.tlv.TLV;
 import javax.crypto.SecretKey;
 import java.io.ByteArrayOutputStream;
 import java.security.GeneralSecurityException;
+import java.security.Key;
 import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.RSAPrivateKey;
 
@@ -58,20 +59,18 @@ public abstract class DMTokenizer {
         return bo.toByteArray();
     }
 
-    public static DMTokenizer forPrivateKey(final RSAPrivateKey pkey) {
-        return new RSATokenizer(pkey);
-    }
-
-    public static DMTokenizer forECKey(final ECPrivateKey pkey) {
-        return new ECTokenizer(pkey);
-    }
-
-    public static DMTokenizer forAESKey(final SecretKey key) {
-        return new AESTokenizer(key);
-    }
-
-    public static DMTokenizer forDESKey(final SecretKey key) {
-        return new DESTokenizer(key);
+    public static DMTokenizer forKey(final Key key) {
+        if (key instanceof RSAPrivateKey rsa) {
+            return new RSATokenizer(rsa);
+        } else if (key instanceof ECPrivateKey ec) {
+            return new ECTokenizer(ec);
+        } else if (key instanceof SecretKey secret && "AES".equals(secret.getAlgorithm())) {
+            return new AESTokenizer(secret);
+        } else if (key instanceof SecretKey secret && "DESede".equals(secret.getAlgorithm())) {
+            return new DESTokenizer(secret);
+        } else {
+            throw new IllegalArgumentException("Unsupported key type for DM: " + key.getAlgorithm());
+        }
     }
 
     public static DMTokenizer forToken(final byte[] token) {

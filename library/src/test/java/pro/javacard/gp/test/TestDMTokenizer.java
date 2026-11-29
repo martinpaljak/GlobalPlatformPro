@@ -12,7 +12,6 @@ import pro.javacard.gp.DMTokenizer;
 import pro.javacard.gp.GPCrypto;
 
 import javax.crypto.spec.SecretKeySpec;
-import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.util.Arrays;
@@ -33,7 +32,7 @@ public class TestDMTokenizer {
     @Test
     public void testTokenizeDelete() {
         var c = new CommandAPDU(CLA_GP, INS_DELETE, 0x02, 0x00, new byte[] { 0 });
-        final DMTokenizer t = DMTokenizer.forPrivateKey(key);
+        final DMTokenizer t = DMTokenizer.forKey(key);
         c = t.tokenize(c);
         Assert.assertEquals(c.getData().length, 132);
         Assert.assertEquals(c.getData()[1] & 0xFF, 0x9E);
@@ -44,7 +43,7 @@ public class TestDMTokenizer {
         // AES-128 key
         final var aesKey = new SecretKeySpec(HexUtils.hex2bin("404142434445464748494A4B4C4D4E4F"), "AES");
         var c = new CommandAPDU(CLA_GP, INS_INSTALL, 0x02, 0x00, new byte[] { 0 });
-        final DMTokenizer t = DMTokenizer.forAESKey(aesKey);
+        final DMTokenizer t = DMTokenizer.forKey(aesKey);
         c = t.tokenize(c);
         // 1 byte original data + 1 byte token length + 16 byte CMAC = 18
         Assert.assertEquals(c.getData().length, 18);
@@ -56,7 +55,7 @@ public class TestDMTokenizer {
     public void testAESTokenizeDelete() {
         final var aesKey = new SecretKeySpec(HexUtils.hex2bin("404142434445464748494A4B4C4D4E4F"), "AES");
         var c = new CommandAPDU(CLA_GP, INS_DELETE, 0x02, 0x00, new byte[] { 0 });
-        final DMTokenizer t = DMTokenizer.forAESKey(aesKey);
+        final DMTokenizer t = DMTokenizer.forKey(aesKey);
         c = t.tokenize(c);
         // 1 byte original data + tag 0x9E + 1 byte length + 16 byte CMAC = 19
         Assert.assertEquals(c.getData().length, 19);
@@ -69,8 +68,8 @@ public class TestDMTokenizer {
         // Same key and APDU should produce the same token
         final var aesKey = new SecretKeySpec(HexUtils.hex2bin("404142434445464748494A4B4C4D4E4F"), "AES");
         final var apdu = new CommandAPDU(CLA_GP, INS_INSTALL, 0x02, 0x00, new byte[] { 0 });
-        final var t1 = DMTokenizer.forAESKey(aesKey);
-        final var t2 = DMTokenizer.forAESKey(aesKey);
+        final var t1 = DMTokenizer.forKey(aesKey);
+        final var t2 = DMTokenizer.forKey(aesKey);
         final var c1 = t1.tokenize(apdu);
         final var c2 = t2.tokenize(apdu);
         Assert.assertEquals(c1.getData(), c2.getData());
@@ -92,13 +91,13 @@ public class TestDMTokenizer {
         final var load = new CommandAPDU(CLA_GP, INS_INSTALL, 0x02, 0x00, install, 256);
         final var delete = new CommandAPDU(CLA_GP, INS_DELETE, 0x00, 0x00, HexUtils.hex2bin("4F050102030405"), 256);
 
-        final var des = DMTokenizer.forDESKey(new SecretKeySpec(HexUtils.hex2bin("404142434445464748494A4B4C4D4E4F"), "DESede"));
+        final var des = DMTokenizer.forKey(new SecretKeySpec(HexUtils.hex2bin("404142434445464748494A4B4C4D4E4F"), "DESede"));
         Assert.assertEquals(HexUtils.bin2hex(des.tokenize(load).getData()), HexUtils.bin2hex(install) + "08511E0339972F11F2");
         Assert.assertEquals(HexUtils.bin2hex(des.tokenize(delete).getData()), "4F0501020304059E08CF2A375AEFC6A9FA");
         Assert.assertEquals(des.tokenize(load).getNe(), 256);
 
         try (var priv = getClass().getResourceAsStream("/test-dap-p256-priv.pem"); var pub = getClass().getResourceAsStream("/test-dap-p256-pub.pem")) {
-            final var data = DMTokenizer.forECKey((ECPrivateKey) GPCrypto.pem2PrivateKey(priv)).tokenize(load).getData();
+            final var data = DMTokenizer.forKey(GPCrypto.pem2PrivateKey(priv)).tokenize(load).getData();
             Assert.assertEquals(data[install.length], 64);
             final var dtbs = HexUtils.hex2bin("0200%02X".formatted(install.length) + HexUtils.bin2hex(install));
             final var token = Arrays.copyOfRange(data, install.length + 1, data.length);

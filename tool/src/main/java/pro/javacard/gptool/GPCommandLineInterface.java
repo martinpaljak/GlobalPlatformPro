@@ -13,16 +13,19 @@ import pro.javacard.gp.GPData;
 import pro.javacard.gp.GPSession;
 import pro.javacard.gp.GPUtils;
 import pro.javacard.gp.keys.PlaintextKey;
+import pro.javacard.gp.keys.PlaintextKeys;
 import pro.javacard.pace.PACE;
 
 import java.io.File;
 import java.io.IOException;
+import java.security.Key;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 abstract class GPCommandLineInterface {
@@ -92,61 +95,55 @@ abstract class GPCommandLineInterface {
     protected static OptionSpec<Void> OPT_TODAY = parser.accepts("today", "Set date to today when updating CPLC");
 
     // SCP key handling
-    protected static OptionSpec<PlaintextKey> OPT_KEY = parser.acceptsAll(Arrays.asList("k", "key"), "Specify (master) key").withRequiredArg()
-            .ofType(PlaintextKey.class).describedAs("key");
+    protected static OptionSpec<PlaintextKeys> OPT_KEY = parser.acceptsAll(Arrays.asList("k", "key"), "Specify (master) key").withRequiredArg()
+            .withValuesConvertedBy(Converter.MASTER_KEY).describedAs("key");
     protected static OptionSpec<String> OPT_KEY_KDF = parser.accepts("key-kdf", "Use KDF/template with master key").withRequiredArg();
 
-    protected static OptionSpec<PlaintextKey> OPT_KEY_ENC = parser.accepts("key-enc", "Specify card ENC key").availableUnless(OPT_KEY)
+    protected static OptionSpec<PlaintextKey> OPT_KEY_ENC = parser.accepts("key-enc", "Specify card ENC key").availableUnless(OPT_KEY).withRequiredArg()
+            .withValuesConvertedBy(Converter.KEY).describedAs("key");
+    protected static OptionSpec<PlaintextKey> OPT_KEY_MAC = parser.accepts("key-mac", "Specify card MAC key").availableIf(OPT_KEY_ENC).requiredIf(OPT_KEY_ENC)
             .withRequiredArg()
-            .withValuesConvertedBy(KeyConverter.without(PlaintextKey.Diversified.class))
-            .describedAs("key");
-    protected static OptionSpec<PlaintextKey> OPT_KEY_MAC = parser.accepts("key-mac", "Specify card MAC key").availableUnless(OPT_KEY)
+            .withValuesConvertedBy(Converter.KEY).describedAs("key");
+    protected static OptionSpec<PlaintextKey> OPT_KEY_DEK = parser.accepts("key-dek", "Specify card DEK key").availableIf(OPT_KEY_ENC).requiredIf(OPT_KEY_ENC)
             .withRequiredArg()
-            .withValuesConvertedBy(KeyConverter.without(PlaintextKey.Diversified.class))
-            .describedAs("key");
-    protected static OptionSpec<PlaintextKey> OPT_KEY_DEK = parser.accepts("key-dek", "Specify card DEK key").availableUnless(OPT_KEY)
-            .withRequiredArg()
-            .withValuesConvertedBy(KeyConverter.without(PlaintextKey.Diversified.class))
-            .describedAs("key");
+            .withValuesConvertedBy(Converter.KEY).describedAs("key");
 
-    protected static OptionSpec<PlaintextKey> OPT_LOCK = parser.accepts("lock", "Set new SCP key").withRequiredArg().ofType(PlaintextKey.class)
-            .describedAs("key");
+    protected static OptionSpec<PlaintextKeys> OPT_LOCK = parser.accepts("lock", "Set new SCP key").withRequiredArg()
+            .withValuesConvertedBy(Converter.MASTER_KEY).describedAs("key");
     protected static OptionSpec<String> OPT_LOCK_KDF = parser.accepts("lock-kdf", "Use KDF/template with lock key").withRequiredArg();
 
-    protected static OptionSpec<PlaintextKey> OPT_LOCK_ENC = parser.accepts("lock-enc", "Set new ENC key").availableUnless(OPT_LOCK)
+    protected static OptionSpec<PlaintextKey> OPT_LOCK_ENC = parser.accepts("lock-enc", "Set new ENC key").availableUnless(OPT_LOCK).withRequiredArg()
+            .withValuesConvertedBy(Converter.KEY).describedAs("key");
+    protected static OptionSpec<PlaintextKey> OPT_LOCK_MAC = parser.accepts("lock-mac", "Set new MAC key").availableIf(OPT_LOCK_ENC).requiredIf(OPT_LOCK_ENC)
             .withRequiredArg()
-            .withValuesConvertedBy(KeyConverter.without(PlaintextKey.Diversified.class))
-            .describedAs("key");
-    protected static OptionSpec<PlaintextKey> OPT_LOCK_MAC = parser.accepts("lock-mac", "Set new MAC key").availableUnless(OPT_LOCK)
+            .withValuesConvertedBy(Converter.KEY).describedAs("key");
+    protected static OptionSpec<PlaintextKey> OPT_LOCK_DEK = parser.accepts("lock-dek", "Set new DEK key").availableIf(OPT_LOCK_ENC).requiredIf(OPT_LOCK_ENC)
             .withRequiredArg()
-            .withValuesConvertedBy(KeyConverter.without(PlaintextKey.Diversified.class))
-            .describedAs("key");
-    protected static OptionSpec<PlaintextKey> OPT_LOCK_DEK = parser.accepts("lock-dek", "Set new DEK key").availableUnless(OPT_LOCK)
-            .withRequiredArg()
-            .withValuesConvertedBy(KeyConverter.without(PlaintextKey.Diversified.class))
-            .describedAs("key");
+            .withValuesConvertedBy(Converter.KEY).describedAs("key");
 
     // Key management
-    protected static OptionSpec<Integer> OPT_KEY_VERSION = parser.accepts("key-ver", "Specify key version").withRequiredArg().ofType(Integer.class)
-            .withValuesConvertedBy(new HexIntegerConverter()).describedAs("version");
-    protected static OptionSpec<PlaintextKey> OPT_PUT_KEY = parser.accepts("put-key", "Put a new key").withRequiredArg().ofType(PlaintextKey.class)
+    protected static OptionSpec<Integer> OPT_KEY_VERSION = parser.accepts("key-ver", "Specify key version").withRequiredArg()
+            .withValuesConvertedBy(Converter.NUMBER).describedAs("version");
+    protected static OptionSpec<Key> OPT_PUT_KEY = parser.accepts("put-key", "Put a new key").withRequiredArg()
+            .withValuesConvertedBy(Converter.SECRET_OR_PUBLIC)
             .describedAs("PEM or hex");
-    protected static OptionSpec<PlaintextKey> OPT_REPLACE_KEY = parser.accepts("replace-key", "Put a new key, forcing replace").availableUnless(OPT_PUT_KEY)
-            .withRequiredArg().ofType(PlaintextKey.class).describedAs("PEM or hex");
+    protected static OptionSpec<Key> OPT_REPLACE_KEY = parser.accepts("replace-key", "Put a new key, forcing replace").availableUnless(OPT_PUT_KEY)
+            .withRequiredArg().withValuesConvertedBy(Converter.SECRET_OR_PUBLIC).describedAs("PEM or hex");
     protected static OptionSpec<Integer> OPT_NEW_KEY_VERSION = parser.accepts("new-keyver", "Key version for the new key")
-            .requiredIf(OPT_PUT_KEY, OPT_REPLACE_KEY).withRequiredArg().ofType(Integer.class).withValuesConvertedBy(new HexIntegerConverter())
+            .requiredIf(OPT_PUT_KEY, OPT_REPLACE_KEY).withRequiredArg().withValuesConvertedBy(Converter.NUMBER)
             .describedAs("key version");
 
-    protected static OptionSpec<Integer> OPT_DELETE_KEY = parser.accepts("delete-key", "Delete key").withRequiredArg().ofType(Integer.class)
-            .withValuesConvertedBy(new HexIntegerConverter()).describedAs("version");
+    protected static OptionSpec<Integer> OPT_DELETE_KEY = parser.accepts("delete-key", "Delete key").withRequiredArg()
+            .withValuesConvertedBy(Converter.NUMBER).describedAs("version");
 
     // Delegated management
-    protected static OptionSpec<PlaintextKey> OPT_DM_KEY = parser.accepts("dm-key", "Delegated Management key").withRequiredArg().ofType(PlaintextKey.class)
+    protected static OptionSpec<Key> OPT_DM_KEY = parser.accepts("dm-key", "Delegated Management key").withRequiredArg()
+            .withValuesConvertedBy(Converter.SECRET_OR_PRIVATE)
             .describedAs("PEM or hex");
     protected static OptionSpec<HexBytes> OPT_DM_TOKEN = parser.accepts("dm-token", "Delegated Management token").availableUnless(OPT_DM_KEY).withRequiredArg()
             .ofType(HexBytes.class).describedAs("token");
-    protected static OptionSpec<PlaintextKey> OPT_RECEIPT_KEY = parser.accepts("receipt-key", "Receipt verification key").withRequiredArg()
-            .ofType(PlaintextKey.class).describedAs("key");
+    protected static OptionSpec<Key> OPT_RECEIPT_KEY = parser.accepts("receipt-key", "Receipt verification key").withRequiredArg()
+            .withValuesConvertedBy(Converter.SECRET_OR_PUBLIC).describedAs("key");
 
     // SSD-s
     protected static OptionSpec<AID> OPT_MOVE = parser.accepts("move", "Move something").withRequiredArg().ofType(AID.class);
@@ -160,7 +157,7 @@ abstract class GPCommandLineInterface {
     protected static OptionSpec<GPData.LFDBH> OPT_HASH = parser.accepts("hash", "Use <hash> for LFDB hash instead of the default").withRequiredArg()
             .ofType(GPData.LFDBH.class).withValuesConvertedBy(new LFDBHConverter()).describedAs("hash");
 
-    protected static OptionSpec<PlaintextKey> OPT_DAP_KEY = parser.accepts("dap-key", "DAP key").withRequiredArg().ofType(PlaintextKey.class)
+    protected static OptionSpec<Key> OPT_DAP_KEY = parser.accepts("dap-key", "DAP key").withRequiredArg().withValuesConvertedBy(Converter.SECRET_OR_PRIVATE)
             .describedAs("PEM or hex");
     protected static OptionSpec<HexBytes> OPT_DAP_SIGNATURE = parser.accepts("dap-signature", "DAP signature").availableUnless(OPT_DAP_KEY).withRequiredArg()
             .ofType(HexBytes.class).describedAs("signature");
@@ -247,8 +244,8 @@ abstract class GPCommandLineInterface {
     // MISC options
     protected static OptionSpec<GPSession.APDUMode> OPT_SC_MODE = parser.accepts("mode", "Secure channel to use").withRequiredArg()
             .ofType(GPSession.APDUMode.class).withValuesConvertedBy(new APDUModeConverter());
-    protected static OptionSpec<Integer> OPT_BS = parser.accepts("bs", "Maximum APDU payload block size").withRequiredArg().ofType(Integer.class)
-            .withValuesConvertedBy(new HexIntegerConverter()).describedAs("bytes");
+    protected static OptionSpec<Integer> OPT_BS = parser.accepts("bs", "Maximum APDU payload block size").withRequiredArg()
+            .withValuesConvertedBy(Converter.NUMBER).describedAs("bytes");
     protected static OptionSpec<String> OPT_PROFILE = parser.acceptsAll(Arrays.asList("P", "profile"), "Use pre-defined profile").withRequiredArg()
             .describedAs("profile");
 
@@ -264,60 +261,31 @@ abstract class GPCommandLineInterface {
         }
     }
 
-    static class HexIntegerConverter implements ValueConverter<Integer> {
+    record Converter<T>(Class<T> valueType, Function<String, T> parse) implements ValueConverter<T> {
+        static final Converter<Integer> NUMBER = new Converter<>(Integer.class, GPUtils::intValue);
+        static final Converter<PlaintextKey> KEY = new Converter<>(PlaintextKey.class, PlaintextKey::valueOf);
+        static final Converter<PlaintextKeys> MASTER_KEY = new Converter<>(PlaintextKeys.class, s -> PlaintextKeys.fromMasterKey(PlaintextKey.valueOf(s)));
+        static final Converter<Key> SECRET_OR_PUBLIC = new Converter<>(Key.class, s -> PlaintextKey.valueOf(s).secretOrPublic());
+        static final Converter<Key> SECRET_OR_PRIVATE = new Converter<>(Key.class, s -> PlaintextKey.valueOf(s).secretOrPrivate());
+
         @Override
-        public Integer convert(final String s) {
+        public T convert(final String s) {
             try {
-                return GPUtils.intValue(s);
+                return parse.apply(s);
             } catch (IllegalArgumentException e) {
                 throw new ValueConversionException(e.getMessage(), e);
             }
         }
 
         @Override
-        public Class<? extends Integer> valueType() {
-            return Integer.class;
-        }
-
-        @Override
         public String valuePattern() {
-            return "Integer";
+            return valueType.getSimpleName();
         }
     }
 
     static class UsageConverter extends EnumConverter<GPCertificate.Usage> {
         public UsageConverter() {
             super(GPCertificate.Usage.class);
-        }
-    }
-
-    record KeyConverter(Class<? extends PlaintextKey> excluded) implements ValueConverter<PlaintextKey> {
-        static KeyConverter without(final Class<? extends PlaintextKey> kind) {
-            return new KeyConverter(kind);
-        }
-
-        @Override
-        public PlaintextKey convert(final String s) {
-            final PlaintextKey key;
-            try {
-                key = PlaintextKey.valueOf(s);
-            } catch (IllegalArgumentException e) {
-                throw new ValueConversionException(e.getMessage(), e);
-            }
-            if (excluded.isInstance(key)) {
-                throw new ValueConversionException(excluded.getSimpleName() + " key not allowed");
-            }
-            return key;
-        }
-
-        @Override
-        public Class<? extends PlaintextKey> valueType() {
-            return PlaintextKey.class;
-        }
-
-        @Override
-        public String valuePattern() {
-            return "key";
         }
     }
 

@@ -5,8 +5,10 @@ package pro.javacard.gp;
 
 import pro.javacard.capfile.AID;
 
+import javax.crypto.SecretKey;
 import java.io.ByteArrayOutputStream;
 import java.security.GeneralSecurityException;
+import java.security.Key;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Arrays;
@@ -15,6 +17,20 @@ import java.util.Arrays;
 public interface ReceiptVerifier {
 
     boolean verify(Receipt receipt);
+
+    static ReceiptVerifier forKey(final Key key, final boolean strict) {
+        if (key instanceof RSAPublicKey rsa) {
+            return new RSAReceiptVerifier(rsa);
+        } else if (key instanceof ECPublicKey ec) {
+            return new ECReceiptVerifier(ec, strict);
+        } else if (key instanceof SecretKey secret && "AES".equals(secret.getAlgorithm())) {
+            return new AESReceiptVerifier(secret.getEncoded());
+        } else if (key instanceof SecretKey secret && "DESede".equals(secret.getAlgorithm())) {
+            return new DESReceiptVerifier(secret.getEncoded());
+        } else {
+            throw new IllegalArgumentException("Unsupported key type for receipts: " + key.getAlgorithm());
+        }
+    }
 
     class AESReceiptVerifier implements ReceiptVerifier {
         private final byte[] aes_key;

@@ -69,6 +69,22 @@ public sealed interface PlaintextKey {
         return Optional.empty();
     }
 
+    default PublicKey publicKey() {
+        return typed().getPublic().orElseThrow(() -> new IllegalArgumentException("Not a public key: " + this));
+    }
+
+    default PrivateKey privateKey() {
+        return typed().getPrivate().orElseThrow(() -> new IllegalArgumentException("Not a private key: " + this));
+    }
+
+    default Key secretOrPublic() {
+        return typed() instanceof Secret s ? s.secretKey() : publicKey();
+    }
+
+    default Key secretOrPrivate() {
+        return typed() instanceof Secret s ? s.secretKey() : privateKey();
+    }
+
     default Secret as(final GPKey type) {
         throw new IllegalArgumentException("Not a %s key: %s".formatted(type, this));
     }
@@ -134,7 +150,7 @@ public sealed interface PlaintextKey {
 
         @Override
         public String toString() {
-            return "%d bytes".formatted(value.len());
+            return algorithm();
         }
     }
 
@@ -159,7 +175,7 @@ public sealed interface PlaintextKey {
 
         @Override
         public String algorithm() {
-            return type == GPKey.DES3 ? "3DES" : "AES-%d".formatted(secret.len() * 8);
+            return PlaintextKey.algorithm(secretKey());
         }
 
         @Override
@@ -341,13 +357,17 @@ public sealed interface PlaintextKey {
         }
     }
 
-    private static String algorithm(final Key key) {
+    static String algorithm(final Key key) {
         if (key instanceof ECKey ec) {
             return GPCurve.of(ec).name();
         } else if (key instanceof RSAKey rsa) {
             return "RSA-%d".formatted(rsa.getModulus().bitLength());
+        } else if ("AES".equals(key.getAlgorithm())) {
+            return "AES-%d".formatted(key.getEncoded().length * 8);
+        } else if ("DESede".equals(key.getAlgorithm())) {
+            return "3DES";
         } else {
-            throw new IllegalArgumentException("Not an RSA or EC key: " + key.getAlgorithm());
+            throw new IllegalArgumentException("Unsupported key: " + key.getAlgorithm());
         }
     }
 

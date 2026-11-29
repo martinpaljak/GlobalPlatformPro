@@ -20,7 +20,6 @@ import pro.javacard.gp.GPRegistryEntry.Privilege;
 import pro.javacard.gp.GPSession.APDUMode;
 import pro.javacard.gp.emv.DGIData;
 import pro.javacard.gp.keys.PlaintextKey;
-import pro.javacard.gp.keys.PlaintextKey.Secret;
 import pro.javacard.gp.keys.PlaintextKeys;
 import pro.javacard.pace.AESSecureChannel;
 import pro.javacard.pace.PACE;
@@ -35,12 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
-import java.security.Key;
 import java.security.MessageDigest;
-import java.security.interfaces.ECPrivateKey;
-import java.security.interfaces.ECPublicKey;
-import java.security.interfaces.RSAPrivateKey;
-import java.security.interfaces.RSAPublicKey;
 import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -217,6 +211,39 @@ public final class GPTool extends GPCommandLineInterface {
                 return 0;
             }
 
+            // Normally assume a single master key
+            final Optional<PlaintextKeys> envKeys = args.has(OPT_KEY) ? Optional.empty() : PlaintextKeys.fromEnvironment();
+            final PlaintextKeys keys;
+            if (args.has(OPT_KEY)) {
+                keys = args.valueOf(OPT_KEY);
+            } else if (args.has(OPT_KEY_ENC)) {
+                keys = PlaintextKeys.fromKeys(args.valueOf(OPT_KEY_ENC), args.valueOf(OPT_KEY_MAC), args.valueOf(OPT_KEY_DEK));
+                if (envKeys.isPresent()) {
+                    System.err.println("# Warning: keys set on command line shadow environment!");
+                }
+            } else if (envKeys.isPresent()) {
+                keys = envKeys.get();
+            } else if (args.has(OPT_SAD)) {
+                System.err.println("Error: no keys given");
+                return 1;
+            } else {
+                System.err.println("# Warning: no keys given, defaulting to " + bin2hex(PlaintextKeys.DEFAULT_KEY()));
+                keys = PlaintextKeys.defaultKey();
+            }
+            // Legacy KDF option and key version
+            optional(args, OPT_KEY_KDF).ifPresent(keys::setDiversifier);
+            optional(args, OPT_KEY_VERSION).ifPresent(keys::setVersion);
+
+            final Optional<PlaintextKeys> lock;
+            if (args.has(OPT_LOCK)) {
+                lock = Optional.of(args.valueOf(OPT_LOCK));
+            } else if (args.has(OPT_LOCK_ENC)) {
+                lock = Optional.of(PlaintextKeys.fromKeys(args.valueOf(OPT_LOCK_ENC), args.valueOf(OPT_LOCK_MAC), args.valueOf(OPT_LOCK_DEK)));
+            } else {
+                lock = Optional.empty();
+            }
+            lock.ifPresent(newKeys -> optional(args, OPT_LOCK_KDF).ifPresent(newKeys::setDiversifier));
+
             // Load a CAP file, if specified
             CAPFile cap = null;
             if (args.has(OPT_CAP)) {
@@ -288,14 +315,14 @@ public final class GPTool extends GPCommandLineInterface {
 
             // Delegated management
             if (args.has(OPT_DM_KEY)) {
-                gp.setTokenizer(tokenizer(args.valueOf(OPT_DM_KEY).typed()));
+                gp.setTokenizer(DMTokenizer.forKey(args.valueOf(OPT_DM_KEY)));
             } else if (args.has(OPT_DM_TOKEN)) {
                 final var token = args.valueOf(OPT_DM_TOKEN).value();
                 gp.setTokenizer(DMTokenizer.forToken(token));
             }
 
             if (args.has(OPT_RECEIPT_KEY)) {
-                final var verifier = receiptVerifier(args.valueOf(OPT_RECEIPT_KEY).typed(), args.has(OPT_SAD));
+                final var verifier = ReceiptVerifier.forKey(args.valueOf(OPT_RECEIPT_KEY), args.has(OPT_SAD));
                 final var force = args.has(OPT_FORCE);
                 gp.setVerifier(receipt -> {
                     if (!receipt.isPresent()) {
@@ -316,44 +343,6 @@ public final class GPTool extends GPCommandLineInterface {
             // Extract information
             if (args.has(OPT_INFO)) {
                 GPData.dump(channel);
-            }
-
-            // Normally assume a single master key
-            final GPCardKeys keys;
-
-            if (args.has(OPT_KEY)) {
-                keys = PlaintextKeys.fromMasterKey(args.valueOf(OPT_KEY));
-            } else {
-                final Optional<PlaintextKeys> envKeys = PlaintextKeys.fromEnvironment();
-
-                final Optional<PlaintextKeys> cliKeys;
-                if (args.has(OPT_KEY_ENC) || args.has(OPT_KEY_MAC) || args.has(OPT_KEY_DEK)) {
-                    cliKeys = Optional.of(PlaintextKeys.fromKeys(args.valueOf(OPT_KEY_ENC), args.valueOf(OPT_KEY_MAC), args.valueOf(OPT_KEY_DEK)));
-                } else {
-                    cliKeys = Optional.empty();
-                }
-                if (envKeys.isPresent() && cliKeys.isPresent()) {
-                    System.err.println("# Warning: keys set on command line shadow environment!");
-                } else if (envKeys.isEmpty() && cliKeys.isEmpty()) {
-                    if (args.has(OPT_SAD)) {
-                        System.err.println("Error: no keys given");
-                        return 1;
-                    } else {
-                        System.err.println("# Warning: no keys given, defaulting to " + bin2hex(PlaintextKeys.DEFAULT_KEY()));
-                    }
-                }
-                keys = cliKeys.or(() -> envKeys).orElse(PlaintextKeys.defaultKey());
-            }
-
-            // Legacy KDF option and key version
-            if (keys instanceof PlaintextKeys keyz) {
-
-                if (args.has(OPT_KEY_KDF)) {
-                    keyz.setDiversifier(PlaintextKeys.kdf_templates.getOrDefault(args.valueOf(OPT_KEY_KDF), args.valueOf(OPT_KEY_KDF)));
-                }
-
-                // Set/override key version
-                optional(args, OPT_KEY_VERSION).ifPresent(keyz::setVersion);
             }
 
             if (args.has(OPT_PROFILE)) {
@@ -488,7 +477,7 @@ public final class GPTool extends GPCommandLineInterface {
                 // --put-key <keyfile.pem or hex> or --replace-key <keyfile.pem or hex>
                 // Load a public key or a plaintext symmetric key (for DAP or DM purposes)
                 if (args.has(OPT_PUT_KEY) || args.has(OPT_REPLACE_KEY)) {
-                    final var kv = (args.has(OPT_PUT_KEY) ? args.valueOf(OPT_PUT_KEY) : args.valueOf(OPT_REPLACE_KEY)).typed();
+                    final var key = args.has(OPT_PUT_KEY) ? args.valueOf(OPT_PUT_KEY) : args.valueOf(OPT_REPLACE_KEY);
                     final var keyVersion = args.valueOf(OPT_NEW_KEY_VERSION);
                     if (keyVersion < 0x01 || keyVersion > 0x7F) {
                         System.err.println("Invalid key version: " + GPUtils.intString(keyVersion) + ", some possible values:");
@@ -502,13 +491,7 @@ public final class GPTool extends GPCommandLineInterface {
                     // List<GPKeyInfo> current = gp.getKeyInfoTemplate();
                     // boolean replace = current.stream().filter(p -> p.getVersion() == keyVersion).count() == 1 || args.has(OPT_REPLACE_KEY);
                     final var replace = args.has(OPT_REPLACE_KEY);
-                    if (kv.getPublic().isPresent()) {
-                        gp.putKey(kv.getPublic().get(), keyVersion, replace);
-                    } else if (kv instanceof Secret s) {
-                        gp.putKey(s.secretKey(), keyVersion, replace);
-                    } else {
-                        throw new IllegalArgumentException("Unsupported key type for put-key: " + kv);
-                    }
+                    gp.putKey(key, keyVersion, replace);
                 }
 
                 if (args.has(OPT_INSTALL_ONLY)) {
@@ -865,26 +848,13 @@ public final class GPTool extends GPCommandLineInterface {
                 }
 
                 // --lock
-                if (args.has(OPT_LOCK) || args.has(OPT_LOCK_ENC) || args.has(OPT_LOCK_MAC) || args.has(OPT_LOCK_DEK)) {
-                    final PlaintextKeys newKeys;
+                if (lock.isPresent()) {
+                    final var newKeys = lock.get();
                     // By default we try to change an existing key
                     var replace = true;
 
-                    final var kdf = PlaintextKeys.kdf_templates.getOrDefault(args.valueOf(OPT_LOCK_KDF), args.valueOf(OPT_LOCK_KDF));
-
-                    // XXX: remove the combined "keys or master" interfaces from PlaintextKeys
-                    // Get new key values
-                    if (args.has(OPT_LOCK)) {
-                        newKeys = PlaintextKeys.fromMasterKey(args.valueOf(OPT_LOCK));
-                    } else {
-                        newKeys = PlaintextKeys.fromKeys(args.valueOf(OPT_LOCK_ENC), args.valueOf(OPT_LOCK_MAC), args.valueOf(OPT_LOCK_DEK));
-                    }
-
                     // Adjust the mode and version with plaintext keys
                     final List<GPKeyInfo> current = gp.getKeyInfoTemplate();
-                    if (kdf != null) {
-                        newKeys.setDiversifier(kdf);
-                    }
                     // By default, use key version 1
                     final int keyver;
                     if (args.has(OPT_NEW_KEY_VERSION)) {
@@ -1019,12 +989,10 @@ public final class GPTool extends GPCommandLineInterface {
                 if (args.has(OPT_DAP_SIGNATURE)) {
                     signature = args.valueOf(OPT_DAP_SIGNATURE).value();
                 } else if (args.has(OPT_DAP_KEY)) {
-                    final var dapKey = args.valueOf(OPT_DAP_KEY).typed();
-                    final Key key = dapKey instanceof Secret s ? s.secretKey()
-                            : dapKey.getPrivate().orElseThrow(() -> new IllegalArgumentException("Invalid DAP key: " + dapKey));
+                    final var key = args.valueOf(OPT_DAP_KEY);
                     if (lfdbh == null) {
                         lfdbh = DAPSigner.hash(key);
-                        verbose("Chose %s because DAP key is %s".formatted(lfdbh, dapKey));
+                        verbose("Chose %s for LFDBH based on DAP key %s".formatted(lfdbh, PlaintextKey.algorithm(key)));
                     }
                     signature = DAPSigner.sign(capFile, key, lfdbh);
                 } else {
@@ -1220,31 +1188,6 @@ public final class GPTool extends GPCommandLineInterface {
                 OPT_PUT_KEY, OPT_REPLACE_KEY, OPT_STORE_DGI_FILE, OPT_PERSONALIZE, OPT_STORE_DATA_RAW };
 
         return Arrays.stream(yes).anyMatch(args::has);
-    }
-
-    private static DMTokenizer tokenizer(final PlaintextKey key) {
-        if (key instanceof Secret s) {
-            return s.type() == GPKeyInfo.GPKey.DES3 ? DMTokenizer.forDESKey(s.secretKey()) : DMTokenizer.forAESKey(s.secretKey());
-        }
-        final var privateKey = key.getPrivate().orElseThrow(() -> new IllegalArgumentException("Unsupported key type for DM: " + key));
-        if (privateKey instanceof RSAPrivateKey rsaKey) {
-            return DMTokenizer.forPrivateKey(rsaKey);
-        } else {
-            return DMTokenizer.forECKey((ECPrivateKey) privateKey);
-        }
-    }
-
-    private static ReceiptVerifier receiptVerifier(final PlaintextKey key, final boolean strict) {
-        if (key instanceof Secret s) {
-            final var secret = s.secretKey().getEncoded();
-            return s.type() == GPKeyInfo.GPKey.DES3 ? new ReceiptVerifier.DESReceiptVerifier(secret) : new ReceiptVerifier.AESReceiptVerifier(secret);
-        }
-        final var publicKey = key.getPublic().orElseThrow(() -> new IllegalArgumentException("Unsupported key type for receipts: " + key));
-        if (publicKey instanceof RSAPublicKey rsaKey) {
-            return new ReceiptVerifier.RSAReceiptVerifier(rsaKey);
-        } else {
-            return new ReceiptVerifier.ECReceiptVerifier((ECPublicKey) publicKey, strict);
-        }
     }
 
     static void verbose(String s) {

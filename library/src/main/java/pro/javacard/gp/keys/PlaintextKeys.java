@@ -286,6 +286,13 @@ public final class PlaintextKeys extends GPCardKeys {
         }
     }
 
+    public GPSecureChannelVersion.SCP scpFor(final GPSecureChannelVersion.SCP session) {
+        if (keyType == null) {
+            return session;
+        }
+        return keyType == GPKeyInfo.GPKey.AES ? SCP03 : SCP02;
+    }
+
     public Optional<byte[]> getMasterKey() {
         return Optional.ofNullable(masterKey);
     }

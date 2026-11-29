@@ -905,19 +905,9 @@ public final class GPTool extends GPCommandLineInterface {
                     // Diversify new keys
                     verbose("Keyset version: " + keyver);
 
-                    // Only SCP02 via SCP03 should be possible, but cards vary
                     final var kdd = newKeys.getKDD().orElseGet(() -> keys.getKDD().get());
 
-                    verbose("Looking at key version for diversification method");
-                    if (keyver >= 0x10 && keyver <= 0x1F) {
-                        newKeys.diversify(SCP01, kdd);
-                    } else if (keyver >= 0x20 && keyver <= 0x2F) {
-                        newKeys.diversify(SCP02, kdd);
-                    } else if (keyver >= 0x30 && keyver <= 0x3F) {
-                        newKeys.diversify(SCP03, kdd);
-                    } else {
-                        newKeys.diversify(gp.getSecureChannel().scp, kdd);
-                    }
+                    newKeys.diversify(newKeys.scpFor(gp.getSecureChannel().scp), kdd);
 
                     gp.putKeys(newKeys, replace);
 

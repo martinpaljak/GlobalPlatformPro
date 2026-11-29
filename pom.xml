@@ -11,7 +11,7 @@
     <inceptionYear>2013</inceptionYear>
     <properties>
         <project.build.outputTimestamp>2026-10-28T19:51:25Z</project.build.outputTimestamp>
-        <apdu4j.version>26.10.28-SNAPSHOT</apdu4j.version>
+        <apdu4j.version>26.11.29-SNAPSHOT</apdu4j.version>
     </properties>
     <organization>
         <name>Martin Paljak and contributors</name>
@@ -273,7 +273,7 @@
             <dependency>
                 <groupId>pro.javacard</groupId>
                 <artifactId>capfile</artifactId>
-                <version>26.10.28-SNAPSHOT</version>
+                <version>26.11.25</version>
             </dependency>
             <dependency>
                 <groupId>pro.javacard</groupId>

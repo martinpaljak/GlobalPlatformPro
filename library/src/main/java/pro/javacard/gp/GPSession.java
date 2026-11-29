@@ -9,7 +9,6 @@ import apdu4j.core.BIBO;
 import apdu4j.core.CommandAPDU;
 import apdu4j.core.HexUtils;
 import apdu4j.core.ResponseAPDU;
-import org.bouncycastle.asn1.x9.ECNamedCurveTable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pro.javacard.capfile.AID;
@@ -938,25 +937,10 @@ public final class GPSession {
     }
 
     public static void encodeECKey(final ByteArrayOutputStream bo, final ECPublicKey pubkey) {
-        final var fieldSize = pubkey.getParams().getCurve().getField().getFieldSize();
-        final var curveName = switch (fieldSize) {
-            case 256 -> "secp256r1";
-            case 384 -> "secp384r1";
-            case 521 -> "secp521r1";
-            default -> throw new IllegalArgumentException("Unsupported EC field size: " + fieldSize);
-        };
-        final byte curveRef = switch (fieldSize) {
-            case 256 -> 0x00;
-            case 384 -> 0x01;
-            case 521 -> 0x02;
-            default -> throw new IllegalArgumentException("Unsupported EC field size: " + fieldSize);
-        };
-        final var key = ECNamedCurveTable.getByName(curveName).getCurve().createPoint(pubkey.getW().getAffineX(), pubkey.getW().getAffineY())
-                .getEncoded(false);
-
+        final var curve = GPCurve.of(pubkey);
         // B0 EC public key, F0 curve reference, trailing 0x00 = no KCV
-        bo.writeBytes(TLV.of(0xB0, key).encode());
-        bo.writeBytes(TLV.of(0xF0, ba(curveRef)).encode());
+        bo.writeBytes(TLV.of(0xB0, curve.encodePoint(pubkey)).encode());
+        bo.writeBytes(TLV.of(0xF0, ba(curve.reference())).encode());
         bo.write(0x00);
     }
 
@@ -981,8 +965,17 @@ public final class GPSession {
             }
         }
 
-        final var command = new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, 0x01, bo.toByteArray(), 256);
-        final var response = transmit(command);
+        var response = transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, 0x01, bo.toByteArray(), 256));
+        if (key instanceof ECPublicKey ecKey && response.getSW() == 0x6A88) {
+            final var curve = GPCurve.of(ecKey);
+            logger.info("No parameters for {} on card, sending", curve);
+            bo.reset();
+            bo.write(version);
+            bo.writeBytes(TLV.of(0xB0, curve.encodePoint(ecKey)).encode());
+            bo.writeBytes(curve.encodeParameters());
+            bo.write(0x00);
+            response = transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, 0x01, bo.toByteArray(), 256));
+        }
         GPException.check(response, "PUT KEY failed");
         if (response.getData().length > 1) {
             final var resp = response.getData();

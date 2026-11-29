@@ -7,6 +7,8 @@ import apdu4j.core.HexUtils;
 import org.bouncycastle.asn1.x9.ECNamedCurveTable;
 import org.bouncycastle.asn1.x9.X9ECParameters;
 import org.bouncycastle.jce.spec.ECNamedCurveSpec;
+import org.bouncycastle.util.BigIntegers;
+import pro.javacard.tlv.TLV;
 
 import java.math.BigInteger;
 import java.security.GeneralSecurityException;
@@ -92,6 +94,17 @@ public enum GPCurve {
     public byte[] encodePoint(final ECPublicKey key) {
         final var w = key.getW();
         return curve.getCurve().createPoint(w.getAffineX(), w.getAffineY()).getEncoded(false);
+    }
+
+    public byte[] encodeParameters() {
+        final var ec = curve.getCurve();
+        return TLV.encode(
+                TLV.of(0xB2, BigIntegers.asUnsignedByteArray(fieldLength(), ec.getField().getCharacteristic())),
+                TLV.of(0xB3, BigIntegers.asUnsignedByteArray(fieldLength(), ec.getA().toBigInteger())),
+                TLV.of(0xB4, BigIntegers.asUnsignedByteArray(fieldLength(), ec.getB().toBigInteger())),
+                TLV.of(0xB5, curve.getG().getEncoded(false)),
+                TLV.of(0xB6, BigIntegers.asUnsignedByteArray(orderLength(), curve.getN())),
+                TLV.of(0xB7, BigIntegers.asUnsignedByteArray(curve.getH())));
     }
 
     // The uncompressed encoding of TR-03111 section 3.2.1: '04' and two field-wide coordinates that

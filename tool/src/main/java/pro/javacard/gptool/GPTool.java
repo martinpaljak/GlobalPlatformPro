@@ -477,16 +477,17 @@ public final class GPTool extends GPCommandLineInterface {
                     }
                 }
 
-                // --put-key <keyfile.pem or hex> or --replace-key <keyfile.pem or hex>
-                // Load a public key or a plaintext symmetric key (for DAP or DM purposes)
-                if (args.has(OPT_PUT_KEY) || args.has(OPT_REPLACE_KEY)) {
-                    final var key = args.has(OPT_PUT_KEY) ? args.valueOf(OPT_PUT_KEY) : args.valueOf(OPT_REPLACE_KEY);
+                for (final var put : OPT_PUT_KEYS.stream().filter(args::has).toList()) {
                     final var target = args.valueOf(OPT_NEW_KEY_VERSION);
                     // Check for presence (thus replace)
                     // WORKAROUND: some cards reject the command if actually trying to replace existing key.
                     // List<GPKeyInfo> current = gp.getKeyInfoTemplate();
                     // boolean replace = current.stream().filter(p -> p.getVersion() == keyVersion).count() == 1 || args.has(OPT_REPLACE_KEY);
                     final var replace = args.has(OPT_REPLACE_KEY);
+                    final var key = args.valueOf(put);
+                    if ("AES".equals(key.getAlgorithm())) {
+                        warnAboutDEK(keys.getKeyInfo(), key.getEncoded().length);
+                    }
                     gp.putKey(key, target.version(), target.id().orElse(0x01), replace);
                 }
 
@@ -876,6 +877,9 @@ public final class GPTool extends GPCommandLineInterface {
 
                     newKeys.diversify(newKeys.scpFor(gp.getSecureChannel().scp), kdd);
 
+                    if (newKeys.getKeyInfo().getType() == GPKeyInfo.GPKey.AES) {
+                        warnAboutDEK(keys.getKeyInfo(), newKeys.getKeyInfo().getLength());
+                    }
                     gp.putKeys(newKeys, replace);
 
                     if (args.has(OPT_LOCK)) {
@@ -931,6 +935,14 @@ public final class GPTool extends GPCommandLineInterface {
         }
         // Other exceptions escape. fin.
         return 1;
+    }
+
+    private static void warnAboutDEK(final GPKeyInfo dek, final int length) {
+        if (dek.getType() == GPKeyInfo.GPKey.DES3) {
+            System.err.println("# Warning: wrapping an AES key with a 3DES DEK");
+        } else if (dek.getLength() < length) {
+            System.err.printf("# Warning: wrapping a %d byte AES key with a %d byte DEK%n", length, dek.getLength());
+        }
     }
 
     private void warnIfNoDelegatedManagement(final GPSession session) {
@@ -1181,7 +1193,7 @@ public final class GPTool extends GPCommandLineInterface {
                 OPT_LOCK, OPT_LOCK_ENC, OPT_LOCK_MAC, OPT_LOCK_DEK, OPT_MAKE_DEFAULT,
                 OPT_UNINSTALL, OPT_SECURE_APDU, OPT_DOMAIN, OPT_LOCK_CARD, OPT_UNLOCK_CARD, OPT_LOCK_APPLET, OPT_UNLOCK_APPLET,
                 OPT_STORE_DATA, OPT_STORE_DATA_CHUNK, OPT_INITIALIZE_CARD, OPT_SECURE_CARD, OPT_RENAME_ISD, OPT_SET_PERSO, OPT_SET_PRE_PERSO, OPT_MOVE,
-                OPT_PUT_KEY, OPT_REPLACE_KEY, OPT_STORE_DGI_FILE, OPT_PERSONALIZE, OPT_STORE_DATA_RAW };
+                OPT_PUT_KEY, OPT_PUT_PUBLIC_KEY, OPT_PUT_PRIVATE_KEY, OPT_REPLACE_KEY, OPT_STORE_DGI_FILE, OPT_PERSONALIZE, OPT_STORE_DATA_RAW };
 
         return Arrays.stream(yes).anyMatch(args::has);
     }

@@ -9,6 +9,7 @@ import apdu4j.core.BIBO;
 import apdu4j.core.CommandAPDU;
 import apdu4j.core.HexUtils;
 import apdu4j.core.ResponseAPDU;
+import org.bouncycastle.util.BigIntegers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pro.javacard.capfile.AID;
@@ -17,6 +18,8 @@ import pro.javacard.gp.GPKeyInfo.GPKey;
 import pro.javacard.gp.GPRegistryEntry.Kind;
 import pro.javacard.gp.GPRegistryEntry.Privilege;
 import pro.javacard.gp.data.BitField;
+import pro.javacard.tlv.LV;
+import pro.javacard.tlv.Len;
 import pro.javacard.tlv.TLV;
 import pro.javacard.tlv.TLVParseException;
 import pro.javacard.tlv.TLVs;
@@ -27,7 +30,10 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.security.GeneralSecurityException;
 import java.security.Key;
+import java.security.interfaces.ECKey;
+import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -860,42 +866,70 @@ public final class GPSession {
         return cardKeys.encrypt(plaintext, sessionContext);
     }
 
-    public static byte[] encodeKey(final GPCardKeys dek, final byte[] other, final GPKeyInfo.GPKey type, final byte[] sessionContext) {
+    public static byte[] encodeKey(final GPCardKeys dek, final Key key, final boolean ownParameters, final byte[] sessionContext) {
+        if (key instanceof SecretKey secret && "AES".equals(secret.getAlgorithm())) {
+            final var value = secret.getEncoded();
+            final var kcv = GPCrypto.kcv_aes(value);
+            logger.info("PUT KEY KCV: {}", HexUtils.bin2hex(kcv));
+            return encodeSecret(GPKey.AES, wrap(dek, value, sessionContext), kcv);
+        } else if (key instanceof SecretKey secret && "DESede".equals(secret.getAlgorithm())) {
+            final var value = Arrays.copyOf(secret.getEncoded(), 16);
+            final var kcv = GPCrypto.kcv_3des(value);
+            logger.info("PUT KEY KCV: {}", HexUtils.bin2hex(kcv));
+            return encodeSecret(GPKey.DES3, wrap(dek, value, sessionContext), kcv);
+        } else if (key instanceof RSAPublicKey rsa) {
+            // A1 modulus, A0 exponent, trailing 0x00 = no KCV
+            final var n = TLV.of(0xA1, GPUtils.positive(rsa.getModulus()));
+            final var e = TLV.of(0xA0, GPUtils.positive(rsa.getPublicExponent()));
+            return GPUtils.concatenate(TLV.encode(n, e), ba(0x00));
+        } else if (key instanceof RSAPrivateKey rsa) {
+            // TODO: profile, plain or CRT key
+            final var modulus = GPUtils.positive(rsa.getModulus());
+            final var exponent = BigIntegers.asUnsignedByteArray(modulus.length, rsa.getPrivateExponent());
+            final var n = TLV.of(0xA2, wrap(dek, modulus, sessionContext));
+            final var d = TLV.of(0xA3, wrap(dek, exponent, sessionContext));
+            return GPUtils.concatenate(TLV.encode(n, d), ba(0x00));
+        } else if (key instanceof ECPublicKey ec) {
+            // B0 EC public key, F0 curve reference, trailing 0x00 = no KCV
+            final var curve = GPCurve.of(ec);
+            final var w = TLV.of(0xB0, curve.encodePoint(ec));
+            return GPUtils.concatenate(w.encode(), ecParameters(curve, ownParameters), ba(0x00));
+        } else if (key instanceof ECPrivateKey ec) {
+            final var curve = GPCurve.of(ec);
+            final var scalar = BigIntegers.asUnsignedByteArray(curve.orderLength(), ec.getS());
+            final var d = TLV.of(0xB1, wrap(dek, scalar, sessionContext));
+            return GPUtils.concatenate(d.encode(), ecParameters(curve, ownParameters), ba(0x00));
+        } else {
+            throw new IllegalArgumentException("Unsupported key type for PUT KEY: " + key.getAlgorithm());
+        }
+    }
+
+    private static byte[] ecParameters(final GPCurve curve, final boolean own) {
+        return own ? curve.encodeParameters() : TLV.of(0xF0, ba(curve.reference())).encode();
+    }
+
+    private static byte[] encodeSecret(final GPKey type, final byte[] component, final byte[] kcv) {
+        return GPUtils.concatenate(ba(type.getType()), LV.encode(component, kcv));
+    }
+
+    private static byte[] wrap(final GPCardKeys dek, final byte[] value, final byte[] sessionContext) {
         try {
             // Pad with random
-            final var n = dek.getKeyInfo().getType() == GPKey.AES ? 16 * ((other.length + 15) / 16) : other.length;
-            final byte[] plaintext = GPCrypto.random(n);
-            System.arraycopy(other, 0, plaintext, 0, other.length);
-
-            final var kcv = type == GPKey.AES ? GPCrypto.kcv_aes(other) : GPCrypto.kcv_3des(other);
-            return encodeKey(dek, type, other.length, dek.encrypt(plaintext, sessionContext), kcv);
+            final var block = dek.getKeyInfo().getType() == GPKey.AES ? 16 : 8;
+            final byte[] plaintext = GPCrypto.random(block * ((value.length + block - 1) / block));
+            System.arraycopy(value, 0, plaintext, 0, value.length);
+            return component(dek, value.length, dek.encrypt(plaintext, sessionContext));
         } catch (GeneralSecurityException e) {
             throw new GPException("Could not wrap key", e);
         }
     }
 
-    private byte[] encodeKey(final GPCardKeys dek, final GPCardKeys other, final KeyPurpose p) {
-        try {
-            final var info = other.getKeyInfo();
-            return encodeKey(dek, info.getType(), info.getLength(), dek.encryptKey(other, p, sessionContext), other.kcv(p));
-        } catch (GeneralSecurityException e) {
-            throw new GPException("Could not wrap key", e);
+    private static byte[] component(final GPCardKeys dek, final int length, final byte[] cryptogram) {
+        if (dek.getKeyInfo().getType() == GPKey.AES || cryptogram.length != length) {
+            // TODO: profile
+            return GPUtils.concatenate(length <= 0x80 ? ba(length) : Len.ber(length), cryptogram);
         }
-    }
-
-    private static byte[] encodeKey(final GPCardKeys dek, final GPKey type, final int length, final byte[] cgram, final byte[] kcv) {
-        final var baos = new ByteArrayOutputStream();
-        baos.write(type.getType());
-        if (dek.getKeyInfo().getType() == GPKey.AES) {
-            baos.write(cgram.length + 1); // +1 for actual length
-            baos.write(length); // Actual key length
-        } else {
-            baos.write(cgram.length); // Length
-        }
-        baos.writeBytes(cgram);
-        baos.write(kcv.length);
-        baos.writeBytes(kcv);
-        return baos.toByteArray();
+        return cryptogram;
     }
 
     public void putKeys(final GPCardKeys keys, final boolean replace) throws GPException {
@@ -916,8 +950,14 @@ public final class GPSession {
         // New key version
         bo.write(keys.getKeyInfo().getVersion());
         // Key data
-        for (KeyPurpose p : KeyPurpose.cardKeys()) {
-            bo.writeBytes(encodeKey(cardKeys, keys, p));
+        final var info = keys.getKeyInfo();
+        try {
+            for (KeyPurpose p : KeyPurpose.cardKeys()) {
+                final var cryptogram = cardKeys.encryptKey(keys, p, sessionContext);
+                bo.writeBytes(encodeSecret(info.getType(), component(cardKeys, info.getLength(), cryptogram), keys.kcv(p)));
+            }
+        } catch (GeneralSecurityException e) {
+            throw new GPException("Could not wrap key", e);
         }
 
         final var command = new CommandAPDU(CLA_GP, INS_PUT_KEY, P1, P2, bo.toByteArray(), 256);
@@ -933,52 +973,12 @@ public final class GPSession {
         }
     }
 
-    public static void encodeRSAKey(final ByteArrayOutputStream bo, final RSAPublicKey key) {
-        // A1 modulus, A0 exponent, trailing 0x00 = no KCV
-        bo.writeBytes(TLV.of(0xA1, GPUtils.positive(key.getModulus())).encode());
-        bo.writeBytes(TLV.of(0xA0, GPUtils.positive(key.getPublicExponent())).encode());
-        bo.write(0x00);
-    }
-
-    public static void encodeECKey(final ByteArrayOutputStream bo, final ECPublicKey pubkey) {
-        final var curve = GPCurve.of(pubkey);
-        // B0 EC public key, F0 curve reference, trailing 0x00 = no KCV
-        bo.writeBytes(TLV.of(0xB0, curve.encodePoint(pubkey)).encode());
-        bo.writeBytes(TLV.of(0xF0, ba(curve.reference())).encode());
-        bo.write(0x00);
-    }
-
     // Puts a public or otherwise plaintext key (for DAP/DM purposes (format 1))
     public void putKey(final Key key, final int version, final int id, final boolean replace) throws GPException {
-        final var bo = new ByteArrayOutputStream();
-        bo.write(version); // Key Version number
-
-        if (key instanceof RSAPublicKey rsaKey) {
-            encodeRSAKey(bo, rsaKey);
-        } else if (key instanceof ECPublicKey ecKey) {
-            encodeECKey(bo, ecKey);
-        } else if (key instanceof SecretKey sk) {
-            if ("DESede".equals(sk.getAlgorithm())) {
-                logger.info("PUT KEY KCV: {}", HexUtils.bin2hex(GPCrypto.kcv_3des(sk.getEncoded())));
-                bo.writeBytes(encodeKey(cardKeys, Arrays.copyOf(sk.getEncoded(), 16), GPKey.DES3, sessionContext));
-            } else if ("AES".equals(sk.getAlgorithm())) {
-                logger.info("PUT KEY KCV: {}", HexUtils.bin2hex(GPCrypto.kcv_aes(sk.getEncoded())));
-                bo.writeBytes(encodeKey(cardKeys, sk.getEncoded(), GPKey.AES, sessionContext));
-            } else {
-                throw new IllegalArgumentException("Unsupported key type for PUT KEY: " + sk.getAlgorithm());
-            }
-        }
-
-        var response = transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, id, bo.toByteArray(), 256));
-        if (key instanceof ECPublicKey ecKey && response.getSW() == 0x6A88) {
-            final var curve = GPCurve.of(ecKey);
-            logger.info("No parameters for {} on card, sending", curve);
-            bo.reset();
-            bo.write(version);
-            bo.writeBytes(TLV.of(0xB0, curve.encodePoint(ecKey)).encode());
-            bo.writeBytes(curve.encodeParameters());
-            bo.write(0x00);
-            response = transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, id, bo.toByteArray(), 256));
+        var response = putKey(encodeKey(cardKeys, key, false, sessionContext), version, id, replace);
+        if (key instanceof ECKey ec && response.getSW() == 0x6A88) {
+            logger.info("No parameters for {} on card, sending", GPCurve.of(ec));
+            response = putKey(encodeKey(cardKeys, key, true, sessionContext), version, id, replace);
         }
         GPException.check(response, "PUT KEY failed");
         if (response.getData().length > 1) {
@@ -988,6 +988,10 @@ public final class GPSession {
             final var kcvstrings = GPUtils.splitArray(kcvs, 3).stream().map(HexUtils::bin2hex).collect(Collectors.toList());
             logger.info("Card stored key(s) {} with KCV(s) {}", GPUtils.intString(kv), String.join(", ", kcvstrings));
         }
+    }
+
+    private ResponseAPDU putKey(final byte[] data, final int version, final int id, final boolean replace) {
+        return transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, id, GPUtils.concatenate(ba(version), data), 256));
     }
 
     public void setProfile(final GPCardProfile profile) {

@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
@@ -128,10 +129,17 @@ abstract class GPCommandLineInterface {
     protected static OptionSpec<Key> OPT_PUT_KEY = parser.accepts("put-key", "Put a new key").withRequiredArg()
             .withValuesConvertedBy(Converter.SECRET_OR_PUBLIC)
             .describedAs("PEM or hex");
-    protected static OptionSpec<Key> OPT_REPLACE_KEY = parser.accepts("replace-key", "Put a new key, forcing replace").availableUnless(OPT_PUT_KEY)
-            .withRequiredArg().withValuesConvertedBy(Converter.SECRET_OR_PUBLIC).describedAs("PEM or hex");
+    protected static OptionSpec<Key> OPT_PUT_PUBLIC_KEY = parser.accepts("put-public-key", "Put a new public key").availableUnless(OPT_PUT_KEY)
+            .withRequiredArg().withValuesConvertedBy(Converter.PUBLIC).describedAs("PEM or hex");
+    protected static OptionSpec<Key> OPT_PUT_PRIVATE_KEY = parser.accepts("put-private-key", "Put a new private key")
+            .availableUnless(OPT_PUT_KEY, OPT_PUT_PUBLIC_KEY).withRequiredArg().withValuesConvertedBy(Converter.PRIVATE).describedAs("PEM or curve:hex");
+    protected static OptionSpec<Key> OPT_REPLACE_KEY = parser.accepts("replace-key", "Put a new key, forcing replace")
+            .availableUnless(OPT_PUT_KEY, OPT_PUT_PUBLIC_KEY, OPT_PUT_PRIVATE_KEY).withRequiredArg().withValuesConvertedBy(Converter.SECRET_OR_PUBLIC)
+            .describedAs("PEM or hex");
+    protected static final List<OptionSpec<Key>> OPT_PUT_KEYS = List.of(OPT_PUT_KEY, OPT_PUT_PUBLIC_KEY, OPT_PUT_PRIVATE_KEY, OPT_REPLACE_KEY);
     protected static OptionSpec<KeyVersion> OPT_NEW_KEY_VERSION = parser.accepts("new-keyver", "Key version (and identifier) for the new key")
-            .requiredIf(OPT_PUT_KEY, OPT_REPLACE_KEY).withRequiredArg().withValuesConvertedBy(Converter.KEY_VERSION).describedAs("kvn[:kid]");
+            .requiredIf(OPT_PUT_KEY, OPT_PUT_PUBLIC_KEY, OPT_PUT_PRIVATE_KEY, OPT_REPLACE_KEY).withRequiredArg().withValuesConvertedBy(Converter.KEY_VERSION)
+            .describedAs("kvn[:kid]");
 
     protected static OptionSpec<KeyVersion> OPT_DELETE_KEY = parser.accepts("delete-key", "Delete key").withRequiredArg()
             .withValuesConvertedBy(Converter.KEY_VERSION).describedAs("kvn[:kid]");
@@ -288,6 +296,8 @@ abstract class GPCommandLineInterface {
         static final Converter<KeyVersion> KEY_VERSION = new Converter<>(KeyVersion.class, KeyVersion::valueOf);
         static final Converter<PlaintextKey> KEY = new Converter<>(PlaintextKey.class, PlaintextKey::valueOf);
         static final Converter<PlaintextKeys> MASTER_KEY = new Converter<>(PlaintextKeys.class, s -> PlaintextKeys.fromMasterKey(PlaintextKey.valueOf(s)));
+        static final Converter<Key> PUBLIC = new Converter<>(Key.class, s -> PlaintextKey.valueOf(s).publicKey());
+        static final Converter<Key> PRIVATE = new Converter<>(Key.class, s -> PlaintextKey.valueOf(s).privateKey());
         static final Converter<Key> SECRET_OR_PUBLIC = new Converter<>(Key.class, s -> PlaintextKey.valueOf(s).secretOrPublic());
         static final Converter<Key> SECRET_OR_PRIVATE = new Converter<>(Key.class, s -> PlaintextKey.valueOf(s).secretOrPrivate());
 

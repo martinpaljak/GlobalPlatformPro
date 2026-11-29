@@ -18,13 +18,16 @@ import pro.javacard.gp.ReceiptVerifier.AESReceiptVerifier;
 import pro.javacard.gp.ReceiptVerifier.DESReceiptVerifier;
 import pro.javacard.gp.ReceiptVerifier.ECReceiptVerifier;
 import pro.javacard.gp.ReceiptVerifier.RSAReceiptVerifier;
+import pro.javacard.gp.keys.PlaintextKey;
 import pro.javacard.tlv.LV;
 
+import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Arrays;
+import java.util.Map;
 
 public class TestReceiptVerifier {
     private static final AID PKG = new AID("0102030405");
@@ -82,6 +85,21 @@ public class TestReceiptVerifier {
             gen.initialize(curve.parameters());
             final var pair = gen.generateKeyPair();
             check(new ECReceiptVerifier((ECPublicKey) pair.getPublic(), false), GPCrypto.ecdsa_plain(pair.getPrivate(), data));
+        }
+    }
+
+    @Test
+    public void testRSAFromCard() throws Exception {
+        final var receipts = Map.of("/test-dap-rsa-1k-pub.pem",
+                "81868180809E2B372D0ADEE86E28CE035F22EF9110149EFA96DE91573D9D71EF7B91175580082BBA78C72D2968E0DEB6495D2CA5C09B49FF6A068B5A2D4ECAFF249D75F4C8B230DD6EFAE2BCB227B9B5ED112E02953B0A61124164F8AD9E60D702064C5776CF55DCD2F59A5F6F39B1445C8ECD45A2B4E783558B98AFC57938B7175E3EE802000100",
+                "/test-dap-rsa-2k.pem",
+                "82010782010029CD4F187936521DF8CF50716B9788382925A004480CE17DB0D4C6AF0A284DEEFE7121B7EDC94BD2F6FFF6F282DDBC96F1F58E44A56E771B463253D788724068268C8FAB8118833C93AA608612737CDF39E402475DB1AEE38256323C6B4150165DBD79642C5E2C5B41E34197222209BE62F57741E333FB25FA9D9AC0BF8D57DC707B8E9FB31C3C50D25F8D891942C850669955BCCFD238DE50D50F121E130A28068B416023FB26847658A70D61424A5DE53AC456D0A8B22970B51A453A5874F930A66A951A3A3E9D7928AC0DA3952A46B9C48B5B3483EE1E15891A1ADCD6D9D81C5D8C8FCC728A924FD455F67592834B0DCC0ADD8EC0385819D51EC370F36EF902000100");
+        for (final var e : receipts.entrySet()) {
+            final var pem = Path.of(getClass().getResource(e.getKey()).toURI()).toString();
+            final var verifier = new RSAReceiptVerifier((RSAPublicKey) PlaintextKey.valueOf(pem).getPublic()
+                    .orElseThrow(() -> new AssertionError("No public key")));
+            Assert.assertTrue(verifier.verify(receipt(e.getValue() + "9000", ReceiptVerifier.delete(PKG))));
+            Assert.assertFalse(verifier.verify(receipt(e.getValue() + "9000", ReceiptVerifier.delete(APP))));
         }
     }
 

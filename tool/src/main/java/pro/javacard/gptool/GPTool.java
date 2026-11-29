@@ -288,16 +288,7 @@ public final class GPTool extends GPCommandLineInterface {
 
             // Delegated management
             if (args.has(OPT_DM_KEY)) {
-                final var kv = args.valueOf(OPT_DM_KEY).typed();
-                if (kv.getPrivate().orElse(null) instanceof RSAPrivateKey rsaKey) {
-                    gp.setTokenizer(DMTokenizer.forPrivateKey(rsaKey));
-                } else if (kv.getPrivate().orElse(null) instanceof ECPrivateKey ecKey) {
-                    gp.setTokenizer(DMTokenizer.forECKey(ecKey));
-                } else if (kv instanceof Secret s) {
-                    gp.setTokenizer(s.type() == GPKeyInfo.GPKey.DES3 ? DMTokenizer.forDESKey(s.secretKey()) : DMTokenizer.forAESKey(s.secretKey()));
-                } else {
-                    throw new IllegalArgumentException("Unsupported key type for DM: " + kv);
-                }
+                gp.setTokenizer(tokenizer(args.valueOf(OPT_DM_KEY).typed()));
             } else if (args.has(OPT_DM_TOKEN)) {
                 final var token = args.valueOf(OPT_DM_TOKEN).value();
                 gp.setTokenizer(DMTokenizer.forToken(token));
@@ -1229,6 +1220,18 @@ public final class GPTool extends GPCommandLineInterface {
                 OPT_PUT_KEY, OPT_REPLACE_KEY, OPT_STORE_DGI_FILE, OPT_PERSONALIZE, OPT_STORE_DATA_RAW };
 
         return Arrays.stream(yes).anyMatch(args::has);
+    }
+
+    private static DMTokenizer tokenizer(final PlaintextKey key) {
+        if (key instanceof Secret s) {
+            return s.type() == GPKeyInfo.GPKey.DES3 ? DMTokenizer.forDESKey(s.secretKey()) : DMTokenizer.forAESKey(s.secretKey());
+        }
+        final var privateKey = key.getPrivate().orElseThrow(() -> new IllegalArgumentException("Unsupported key type for DM: " + key));
+        if (privateKey instanceof RSAPrivateKey rsaKey) {
+            return DMTokenizer.forPrivateKey(rsaKey);
+        } else {
+            return DMTokenizer.forECKey((ECPrivateKey) privateKey);
+        }
     }
 
     private static ReceiptVerifier receiptVerifier(final PlaintextKey key, final boolean strict) {

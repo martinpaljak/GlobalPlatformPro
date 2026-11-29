@@ -26,7 +26,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
-import java.security.PublicKey;
 import java.security.interfaces.ECPublicKey;
 import java.util.Base64;
 import java.util.List;
@@ -274,14 +273,8 @@ final class GPCertTool extends GPCommandLineInterface {
 
     // PEM public key or certificate, or a public key on the command line
     private static ECPublicKey publicKey(final String value) {
-        return ec(PlaintextKey.valueOf(value).typed().getPublic().orElse(null), value);
-    }
-
-    private static ECPublicKey ec(final PublicKey key, final String source) {
-        if (key instanceof ECPublicKey ec) {
-            return ec;
-        }
-        throw new IllegalArgumentException("No EC public key in " + source);
+        return PlaintextKey.valueOf(value).typed().getPublic().filter(ECPublicKey.class::isInstance).map(ECPublicKey.class::cast)
+                .orElseThrow(() -> new IllegalArgumentException("No EC public key in " + value));
     }
 
     // Everything the tables disagree on or leave open is a warning, and the bytes are still emitted

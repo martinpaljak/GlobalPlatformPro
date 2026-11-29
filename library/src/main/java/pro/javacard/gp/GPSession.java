@@ -88,7 +88,7 @@ public final class GPSession {
     private BIBO channel;
     private GPRegistry registry = null;
     private DMTokenizer tokenizer = DMTokenizer.none();
-    private ReceiptVerifier verifier = new ReceiptVerifier.NullVerifier();
+    private ReceiptVerifier verifier = r -> true;
 
     private boolean dirty = true; // True if registry is dirty.
 
@@ -555,6 +555,12 @@ public final class GPSession {
         return wrapper.unwrap(resp);
     }
 
+    private void verifyReceipt(final ResponseAPDU response, final byte[] context) {
+        if (!verifier.verify(new Receipt(response, context))) {
+            throw new ReceiptVerifier.ReceiptVerificationException("Receipt verification failed");
+        }
+    }
+
     // given a LV APDU content, pretty-print into log
     private ResponseAPDU transmitLV(CommandAPDU command) {
         logger.trace("LV payload: ");
@@ -633,9 +639,9 @@ public final class GPSession {
             response = transmit(load);
             GPException.check(response, "LOAD failed");
         }
-        verifier.check(response, ReceiptVerifier.load(pkg, targetDomain));
         // Mark the registry as dirty
         dirty = true;
+        verifyReceipt(response, ReceiptVerifier.load(pkg, targetDomain));
     }
 
     public void installAndMakeSelectable(AID packageAID, AID appletAID, AID instanceAID, Set<Privilege> privileges, byte[] installParams)
@@ -648,9 +654,8 @@ public final class GPSession {
         command = tokenizer.tokenize(command);
         final var response = transmitLV(command);
         GPException.check(response, "INSTALL [for install and make selectable] failed");
-
-        verifier.check(response, ReceiptVerifier.install_make_selectable(packageAID, instanceAID));
         dirty = true;
+        verifyReceipt(response, ReceiptVerifier.install_make_selectable(packageAID, instanceAID));
     }
 
     private byte[] buildInstallData(AID packageAID, AID appletAID, AID instanceAID, Set<Privilege> privileges, byte[] installParams) {
@@ -719,9 +724,8 @@ public final class GPSession {
         command = tokenizer.tokenize(command);
         final var response = transmitLV(command);
         GPException.check(response, "INSTALL [for extradition] failed");
-
-        verifier.check(response, ReceiptVerifier.extradite(sdAID, what, to));
         dirty = true;
+        verifyReceipt(response, ReceiptVerifier.extradite(sdAID, what, to));
     }
 
     public void installForPersonalization(final AID aid) throws GPException {
@@ -819,8 +823,8 @@ public final class GPSession {
         command = tokenizer.tokenize(command);
         final var response = transmitTLV(command);
         GPException.check(response, "DELETE failed");
-        verifier.check(response, ReceiptVerifier.delete(aid));
         dirty = true;
+        verifyReceipt(response, ReceiptVerifier.delete(aid));
     }
 
     public void deleteKey(final Integer keyver, final Integer keyid) throws GPException {

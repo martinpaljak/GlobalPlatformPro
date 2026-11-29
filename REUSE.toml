@@ -19,6 +19,7 @@ path = [
     "pace/pom.xml",
     "tool/pom.xml",
     "nextgen/pom.xml",
+    "nextgen/README.md",
     "spotbugs.xml",
     "version-rules.xml",
     "eclipse-formatter.xml",

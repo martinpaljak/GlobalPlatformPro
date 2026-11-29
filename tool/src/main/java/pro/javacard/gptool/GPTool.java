@@ -302,17 +302,22 @@ public final class GPTool extends GPCommandLineInterface {
             }
 
             if (args.has(OPT_RECEIPT_KEY)) {
-                // XXX: refactor receipts.
-                final var receiptKey = args.valueOf(OPT_RECEIPT_KEY).typed();
-                if (!(receiptKey instanceof Secret s)) {
-                    throw new IllegalArgumentException("Unsupported key type for receipts: " + receiptKey);
-                }
-                final var key = s.secretKey().getEncoded();
-                if (s.type() == GPKeyInfo.GPKey.DES3) {
-                    gp.setVerifier(new ReceiptVerifier.DESReceiptVerifier(key, args.has(OPT_FORCE)));
-                } else {
-                    gp.setVerifier(new ReceiptVerifier.AESReceiptVerifier(key, args.has(OPT_FORCE)));
-                }
+                final var verifier = receiptVerifier(args.valueOf(OPT_RECEIPT_KEY).typed());
+                final var force = args.has(OPT_FORCE);
+                gp.setVerifier(receipt -> {
+                    if (!receipt.isPresent()) {
+                        verbose("No receipt");
+                        return true;
+                    }
+                    if (verifier.verify(receipt)) {
+                        verbose("Receipt verified");
+                        return true;
+                    }
+                    if (force) {
+                        System.err.println("WARNING: Receipt verification failed");
+                    }
+                    return force;
+                });
             }
 
             // Extract information
@@ -961,7 +966,6 @@ public final class GPTool extends GPCommandLineInterface {
             System.err.println("ERROR: " + e.getMessage());
             trace(e);
         } catch (ReceiptVerifier.ReceiptVerificationException e) {
-            // XXX: refactor
             System.err.println("WARNING: Operation completed, but receipt verification failed");
         } catch (GeneralSecurityException e) {
             throw new RuntimeException(e);
@@ -1223,6 +1227,14 @@ public final class GPTool extends GPCommandLineInterface {
                 OPT_PUT_KEY, OPT_REPLACE_KEY, OPT_STORE_DGI_FILE, OPT_PERSONALIZE, OPT_STORE_DATA_RAW };
 
         return Arrays.stream(yes).anyMatch(args::has);
+    }
+
+    private static ReceiptVerifier receiptVerifier(final PlaintextKey key) {
+        if (key instanceof Secret s) {
+            final var secret = s.secretKey().getEncoded();
+            return s.type() == GPKeyInfo.GPKey.DES3 ? new ReceiptVerifier.DESReceiptVerifier(secret) : new ReceiptVerifier.AESReceiptVerifier(secret);
+        }
+        throw new IllegalArgumentException("Unsupported key type for receipts: " + key);
     }
 
     static void verbose(String s) {

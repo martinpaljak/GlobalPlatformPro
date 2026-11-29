@@ -289,9 +289,9 @@ public final class GPTool extends GPCommandLineInterface {
                 if (kv.getPrivate().orElse(null) instanceof RSAPrivateKey rsaKey) {
                     gp.setTokenizer(DMTokenizer.forPrivateKey(rsaKey));
                 } else if (kv instanceof Secret s) {
-                    gp.setTokenizer(DMTokenizer.forAESKey(s.secretKey()));
+                    gp.setTokenizer(s.type() == GPKeyInfo.GPKey.DES3 ? DMTokenizer.forDESKey(s.secretKey()) : DMTokenizer.forAESKey(s.secretKey()));
                 } else {
-                    throw new IllegalArgumentException("Only RSA private or AES keys are supported for DM");
+                    throw new IllegalArgumentException("Only RSA private, AES or 3DES keys are supported for DM");
                 }
             } else if (args.has(OPT_DM_TOKEN)) {
                 final var token = args.valueOf(OPT_DM_TOKEN).value();

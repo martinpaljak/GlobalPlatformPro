@@ -65,6 +65,10 @@ public abstract class DMTokenizer {
         return new AESTokenizer(key);
     }
 
+    public static DMTokenizer forDESKey(final SecretKey key) {
+        return new DESTokenizer(key);
+    }
+
     public static DMTokenizer forToken(final byte[] token) {
         return new StaticTokenizer(token);
     }
@@ -125,6 +129,27 @@ public abstract class DMTokenizer {
             } catch (GeneralSecurityException e) {
                 throw new GPException("Can not calculate DM token: " + e.getMessage(), e);
             }
+        }
+    }
+
+    static class DESTokenizer extends DMTokenizer {
+
+        private final SecretKey key;
+
+        DESTokenizer(final SecretKey key) {
+            this.key = key;
+        }
+
+        @Override
+        protected boolean canTokenize(final CommandAPDU apdu) {
+            return true;
+        }
+
+        @Override
+        protected byte[] getToken(final CommandAPDU apdu) {
+            final byte[] token = GPCrypto.mac_des_3des(key.getEncoded(), dtbs(apdu), new byte[8]);
+            log.trace("DM token: {}", HexUtils.bin2hex(token));
+            return token;
         }
     }
 

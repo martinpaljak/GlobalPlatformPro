@@ -243,6 +243,9 @@ public final class GPTool extends GPCommandLineInterface {
                 lock = Optional.empty();
             }
             lock.ifPresent(newKeys -> optional(args, OPT_LOCK_KDF).ifPresent(newKeys::setDiversifier));
+            if (lock.isPresent() && optional(args, OPT_NEW_KEY_VERSION).flatMap(KeyVersion::id).isPresent()) {
+                throw new IllegalArgumentException("A key set takes a key version without a key identifier");
+            }
 
             // Load a CAP file, if specified
             CAPFile cap = null;
@@ -478,20 +481,13 @@ public final class GPTool extends GPCommandLineInterface {
                 // Load a public key or a plaintext symmetric key (for DAP or DM purposes)
                 if (args.has(OPT_PUT_KEY) || args.has(OPT_REPLACE_KEY)) {
                     final var key = args.has(OPT_PUT_KEY) ? args.valueOf(OPT_PUT_KEY) : args.valueOf(OPT_REPLACE_KEY);
-                    final var keyVersion = args.valueOf(OPT_NEW_KEY_VERSION);
-                    if (keyVersion < 0x01 || keyVersion > 0x7F) {
-                        System.err.println("Invalid key version: " + GPUtils.intString(keyVersion) + ", some possible values:");
-                        System.err.println(GPKeyInfo.keyVersionPurposes.entrySet().stream()
-                                .map(e -> "%s - %s".formatted(GPUtils.intString(e.getKey()), e.getValue())).collect(Collectors.joining("\n")));
-                        throw new IllegalArgumentException("Invalid key version: " + GPUtils.intString(keyVersion));
-                    }
-
+                    final var target = args.valueOf(OPT_NEW_KEY_VERSION);
                     // Check for presence (thus replace)
                     // WORKAROUND: some cards reject the command if actually trying to replace existing key.
                     // List<GPKeyInfo> current = gp.getKeyInfoTemplate();
                     // boolean replace = current.stream().filter(p -> p.getVersion() == keyVersion).count() == 1 || args.has(OPT_REPLACE_KEY);
                     final var replace = args.has(OPT_REPLACE_KEY);
-                    gp.putKey(key, keyVersion, replace);
+                    gp.putKey(key, target.version(), target.id().orElse(0x01), replace);
                 }
 
                 if (args.has(OPT_INSTALL_ONLY)) {
@@ -842,9 +838,9 @@ public final class GPTool extends GPCommandLineInterface {
 
                 // --delete-key
                 if (args.has(OPT_DELETE_KEY)) {
-                    final var keyver = args.valueOf(OPT_DELETE_KEY);
-                    System.out.println("Deleting key " + GPUtils.intString(keyver));
-                    gp.deleteKey(keyver, null);
+                    final var target = args.valueOf(OPT_DELETE_KEY);
+                    System.out.println("Deleting key " + target);
+                    target.id().ifPresentOrElse(id -> gp.deleteKey(target.version(), id), () -> gp.deleteKey(target.version(), null));
                 }
 
                 // --lock
@@ -858,7 +854,7 @@ public final class GPTool extends GPCommandLineInterface {
                     // By default, use key version 1
                     final int keyver;
                     if (args.has(OPT_NEW_KEY_VERSION)) {
-                        keyver = args.valueOf(OPT_NEW_KEY_VERSION);
+                        keyver = args.valueOf(OPT_NEW_KEY_VERSION).version();
                         // Key version is indicated, check if already present on card
                         if (current.stream().noneMatch(e -> (e.getVersion() == keyver)) || gp.getScpKeyVersion() == 255) {
                             replace = false;

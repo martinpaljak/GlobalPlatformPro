@@ -10,6 +10,7 @@ import pro.javacard.capfile.AID;
 import pro.javacard.gp.GPCertificate;
 import pro.javacard.gp.GPCurve;
 import pro.javacard.gp.GPData;
+import pro.javacard.gp.GPKeyInfo;
 import pro.javacard.gp.GPSession;
 import pro.javacard.gp.GPUtils;
 import pro.javacard.gp.keys.PlaintextKey;
@@ -129,12 +130,11 @@ abstract class GPCommandLineInterface {
             .describedAs("PEM or hex");
     protected static OptionSpec<Key> OPT_REPLACE_KEY = parser.accepts("replace-key", "Put a new key, forcing replace").availableUnless(OPT_PUT_KEY)
             .withRequiredArg().withValuesConvertedBy(Converter.SECRET_OR_PUBLIC).describedAs("PEM or hex");
-    protected static OptionSpec<Integer> OPT_NEW_KEY_VERSION = parser.accepts("new-keyver", "Key version for the new key")
-            .requiredIf(OPT_PUT_KEY, OPT_REPLACE_KEY).withRequiredArg().withValuesConvertedBy(Converter.NUMBER)
-            .describedAs("key version");
+    protected static OptionSpec<KeyVersion> OPT_NEW_KEY_VERSION = parser.accepts("new-keyver", "Key version (and identifier) for the new key")
+            .requiredIf(OPT_PUT_KEY, OPT_REPLACE_KEY).withRequiredArg().withValuesConvertedBy(Converter.KEY_VERSION).describedAs("kvn[:kid]");
 
-    protected static OptionSpec<Integer> OPT_DELETE_KEY = parser.accepts("delete-key", "Delete key").withRequiredArg()
-            .withValuesConvertedBy(Converter.NUMBER).describedAs("version");
+    protected static OptionSpec<KeyVersion> OPT_DELETE_KEY = parser.accepts("delete-key", "Delete key").withRequiredArg()
+            .withValuesConvertedBy(Converter.KEY_VERSION).describedAs("kvn[:kid]");
 
     // Delegated management
     protected static OptionSpec<Key> OPT_DM_KEY = parser.accepts("dm-key", "Delegated Management key").withRequiredArg()
@@ -261,8 +261,31 @@ abstract class GPCommandLineInterface {
         }
     }
 
+    record KeyVersion(int version, Optional<Integer> id) {
+        KeyVersion {
+            if (version < 0x01 || version > 0x7F) {
+                throw new IllegalArgumentException(
+                        "Invalid key version: %s, some possible values: %s".formatted(GPUtils.intString(version), GPKeyInfo.keyVersionPurposes));
+            }
+            if (id.filter(i -> i < 0x00 || i > 0x7F).isPresent()) {
+                throw new IllegalArgumentException("Invalid key identifier: " + GPUtils.intString(id.get()));
+            }
+        }
+
+        static KeyVersion valueOf(final String s) {
+            final var parts = s.split(":", 2);
+            return new KeyVersion(GPUtils.intValue(parts[0]), parts.length == 1 ? Optional.empty() : Optional.of(GPUtils.intValue(parts[1])));
+        }
+
+        @Override
+        public String toString() {
+            return GPUtils.intString(version) + id.map(i -> ", id " + GPUtils.intString(i)).orElse("");
+        }
+    }
+
     record Converter<T>(Class<T> valueType, Function<String, T> parse) implements ValueConverter<T> {
         static final Converter<Integer> NUMBER = new Converter<>(Integer.class, GPUtils::intValue);
+        static final Converter<KeyVersion> KEY_VERSION = new Converter<>(KeyVersion.class, KeyVersion::valueOf);
         static final Converter<PlaintextKey> KEY = new Converter<>(PlaintextKey.class, PlaintextKey::valueOf);
         static final Converter<PlaintextKeys> MASTER_KEY = new Converter<>(PlaintextKeys.class, s -> PlaintextKeys.fromMasterKey(PlaintextKey.valueOf(s)));
         static final Converter<Key> SECRET_OR_PUBLIC = new Converter<>(Key.class, s -> PlaintextKey.valueOf(s).secretOrPublic());

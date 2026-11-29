@@ -949,7 +949,7 @@ public final class GPSession {
     }
 
     // Puts a public or otherwise plaintext key (for DAP/DM purposes (format 1))
-    public void putKey(final Key key, final int version, final boolean replace) throws GPException {
+    public void putKey(final Key key, final int version, final int id, final boolean replace) throws GPException {
         final var bo = new ByteArrayOutputStream();
         bo.write(version); // Key Version number
 
@@ -969,7 +969,7 @@ public final class GPSession {
             }
         }
 
-        var response = transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, 0x01, bo.toByteArray(), 256));
+        var response = transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, id, bo.toByteArray(), 256));
         if (key instanceof ECPublicKey ecKey && response.getSW() == 0x6A88) {
             final var curve = GPCurve.of(ecKey);
             logger.info("No parameters for {} on card, sending", curve);
@@ -978,7 +978,7 @@ public final class GPSession {
             bo.writeBytes(TLV.of(0xB0, curve.encodePoint(ecKey)).encode());
             bo.writeBytes(curve.encodeParameters());
             bo.write(0x00);
-            response = transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, 0x01, bo.toByteArray(), 256));
+            response = transmit(new CommandAPDU(CLA_GP, INS_PUT_KEY, replace ? version : 0x00, id, bo.toByteArray(), 256));
         }
         GPException.check(response, "PUT KEY failed");
         if (response.getData().length > 1) {

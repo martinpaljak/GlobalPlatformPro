@@ -2,7 +2,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <groupId>pro.javacard</groupId>
-    <version>26.10.28-SNAPSHOT</version>
+    <version>26.11.29-SNAPSHOT</version>
     <artifactId>gppro</artifactId>
     <packaging>pom</packaging>
     <name>GlobalPlatformPro</name>
@@ -10,7 +10,7 @@
     <description>Manage applets and keys on JavaCard-s like a pro</description>
     <inceptionYear>2013</inceptionYear>
     <properties>
-        <project.build.outputTimestamp>2026-10-28T19:51:25Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-11-29T16:27:04Z</project.build.outputTimestamp>
         <apdu4j.version>26.11.29-SNAPSHOT</apdu4j.version>
     </properties>
     <organization>

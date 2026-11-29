@@ -12,6 +12,7 @@ import pro.javacard.tlv.TLV;
 import javax.crypto.SecretKey;
 import java.io.ByteArrayOutputStream;
 import java.security.GeneralSecurityException;
+import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.RSAPrivateKey;
 
 // NOTE: Thanks goes to Gregor Johannson for initial implementation
@@ -59,6 +60,10 @@ public abstract class DMTokenizer {
 
     public static DMTokenizer forPrivateKey(final RSAPrivateKey pkey) {
         return new RSATokenizer(pkey);
+    }
+
+    public static DMTokenizer forECKey(final ECPrivateKey pkey) {
+        return new ECTokenizer(pkey);
     }
 
     public static DMTokenizer forAESKey(final SecretKey key) {
@@ -124,6 +129,31 @@ public abstract class DMTokenizer {
             final var dtbs = dtbs(apdu);
             try {
                 final byte[] token = GPCrypto.aes_cmac(key, dtbs, 128);
+                log.trace("DM token: {}", HexUtils.bin2hex(token));
+                return token;
+            } catch (GeneralSecurityException e) {
+                throw new GPException("Can not calculate DM token: " + e.getMessage(), e);
+            }
+        }
+    }
+
+    static class ECTokenizer extends DMTokenizer {
+
+        private final ECPrivateKey privateKey;
+
+        ECTokenizer(final ECPrivateKey privateKey) {
+            this.privateKey = privateKey;
+        }
+
+        @Override
+        protected boolean canTokenize(final CommandAPDU apdu) {
+            return true;
+        }
+
+        @Override
+        protected byte[] getToken(final CommandAPDU apdu) {
+            try {
+                final byte[] token = GPCrypto.ecdsa_plain(privateKey, dtbs(apdu));
                 log.trace("DM token: {}", HexUtils.bin2hex(token));
                 return token;
             } catch (GeneralSecurityException e) {

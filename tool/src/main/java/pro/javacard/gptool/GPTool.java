@@ -37,6 +37,7 @@ import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
 import java.security.Key;
 import java.security.MessageDigest;
+import java.security.interfaces.ECPrivateKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.util.*;
 import java.util.function.Function;
@@ -288,10 +289,12 @@ public final class GPTool extends GPCommandLineInterface {
                 final var kv = args.valueOf(OPT_DM_KEY).typed();
                 if (kv.getPrivate().orElse(null) instanceof RSAPrivateKey rsaKey) {
                     gp.setTokenizer(DMTokenizer.forPrivateKey(rsaKey));
+                } else if (kv.getPrivate().orElse(null) instanceof ECPrivateKey ecKey) {
+                    gp.setTokenizer(DMTokenizer.forECKey(ecKey));
                 } else if (kv instanceof Secret s) {
                     gp.setTokenizer(s.type() == GPKeyInfo.GPKey.DES3 ? DMTokenizer.forDESKey(s.secretKey()) : DMTokenizer.forAESKey(s.secretKey()));
                 } else {
-                    throw new IllegalArgumentException("Only RSA private, AES or 3DES keys are supported for DM");
+                    throw new IllegalArgumentException("Unsupported key type for DM: " + kv);
                 }
             } else if (args.has(OPT_DM_TOKEN)) {
                 final var token = args.valueOf(OPT_DM_TOKEN).value();

@@ -200,9 +200,8 @@ public final class GPCrypto {
         return Arrays.copyOf(out, lengthBits / 8);
     }
 
-    // JCA-based CMAC - requires a provider (e.g. BC) to be registered by the caller
     public static byte[] aes_cmac(final SecretKey key, final byte[] data, final int lengthBits) throws GeneralSecurityException {
-        final var mac = Mac.getInstance("AESCMAC");
+        final var mac = Mac.getInstance("AESCMAC", BC);
         mac.init(key);
         mac.update(data);
         return Arrays.copyOf(mac.doFinal(), lengthBits / 8);

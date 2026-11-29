@@ -301,8 +301,16 @@ public final class GPTool extends GPCommandLineInterface {
 
             if (args.has(OPT_RECEIPT_KEY)) {
                 // XXX: refactor receipts.
-                final var verifier = new ReceiptVerifier.AESReceiptVerifier(args.valueOf(OPT_RECEIPT_KEY).v(), args.has(OPT_FORCE));
-                gp.setVerifier(verifier);
+                final var receiptKey = args.valueOf(OPT_RECEIPT_KEY).typed();
+                if (!(receiptKey instanceof Secret s)) {
+                    throw new IllegalArgumentException("Unsupported key type for receipts: " + receiptKey);
+                }
+                final var key = s.secretKey().getEncoded();
+                if (s.type() == GPKeyInfo.GPKey.DES3) {
+                    gp.setVerifier(new ReceiptVerifier.DESReceiptVerifier(key, args.has(OPT_FORCE)));
+                } else {
+                    gp.setVerifier(new ReceiptVerifier.AESReceiptVerifier(key, args.has(OPT_FORCE)));
+                }
             }
 
             // Extract information

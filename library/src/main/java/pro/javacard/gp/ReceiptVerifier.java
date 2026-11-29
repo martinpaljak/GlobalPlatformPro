@@ -73,6 +73,47 @@ public abstract class ReceiptVerifier {
         }
     }
 
+    public static class DESReceiptVerifier extends ReceiptVerifier {
+        private final byte[] des_key;
+
+        public DESReceiptVerifier(final byte[] desKey) {
+            des_key = desKey.clone();
+        }
+
+        public DESReceiptVerifier(final byte[] desKey, final boolean log_only) {
+            des_key = desKey.clone();
+            this.log_only = log_only;
+        }
+
+        @Override
+        public boolean check(final ResponseAPDU response, final byte[] context) throws ReceiptVerificationException {
+            final var data = response.getData();
+            if (data[0] == 0x00) {
+                log.debug("No receipt");
+                return true;
+            }
+            try {
+                GPUtils.trace_lv(Arrays.copyOfRange(data, 1, data[0]), log);
+            } catch (Exception e) {
+                log.error("Invalid LV in response: {}", HexUtils.bin2hex(data));
+            }
+            final byte[] card = get_receipt(data);
+            final byte[] confdata = get_confirmation_data(data);
+
+            final byte[] my = GPCrypto.mac_des_3des(des_key, GPUtils.concatenate(confdata, context), new byte[8]);
+            final var verified = Arrays.equals(my, card);
+            if (!verified) {
+                log.error("Receipt verification failed");
+                if (!log_only) {
+                    throw new ReceiptVerificationException("Receipt verification failed");
+                }
+            } else {
+                log.info("Receipt verified successfully");
+            }
+            return verified;
+        }
+    }
+
     // Verifier that never complains.
     public static class NullVerifier extends ReceiptVerifier {
 

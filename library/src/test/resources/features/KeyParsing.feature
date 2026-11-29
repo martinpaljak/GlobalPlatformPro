@@ -69,7 +69,8 @@ Feature: Plaintext key parsing from strings
         | public | secp521r1 | 04019AFBAF716EBED20C7B72D4017E59A0078E0F264A851226A9F7706F59293B48A2BE49F01BB2DE6391F3FBDCDEC64976B187BFBBC8A8BC79AF809BCF786902209E8D01B7D318A30C62B9C1191263033AA8189EEB3FFC8A192D271B30DD0EA35AFB7F6F50A4FA6C80CF0AF0B60CE16E7664CC791FE1FDA9421A566AA70E3457AD5AC2BE48 |
 
     Scenario Outline: The given type decides between the types that fit
-      When input is "<input>" as <as>
+      When input is "<input>"
+      And it is typed as <as>
       Then kind is <kind>
       And key type is <type>
 
@@ -81,7 +82,8 @@ Feature: Plaintext key parsing from strings
         | secp256r1 | pair   | secp256r1 | C0FFEE00112233445566778899AABBCCDDEEFF00112233445566778899AABBCC |
 
     Scenario Outline: A type the bytes do not fit is rejected
-      When input is "<input>" as <as>
+      When input is "<input>"
+      And it is typed as <as>
       Then it is rejected
 
       Examples:
@@ -93,7 +95,8 @@ Feature: Plaintext key parsing from strings
   Rule: An explicit type cannot be reinterpreted
 
     Scenario Outline: The same type is accepted
-      When input is "<input>" as <as>
+      When input is "<input>"
+      And it is typed as <as>
       Then key type is <type>
 
       Examples:
@@ -104,7 +107,8 @@ Feature: Plaintext key parsing from strings
         | secp256r1       | secp256r1       | src/test/resources/test-dap-p256-priv.pem                                                                                                    |
 
     Scenario Outline: Another type is rejected
-      When input is "<input>" as <as>
+      When input is "<input>"
+      And it is typed as <as>
       Then it is rejected
 
       Examples:
@@ -120,7 +124,8 @@ Feature: Plaintext key parsing from strings
   Rule: Typing by length makes 32 bytes AES and longer bytes a NIST curve
 
     Scenario Outline: The length gives the type
-      When input is "<input>" typed by its length
+      When input is "<input>"
+      And it is typed by its length
       Then kind is <kind>
       And key type is <type>
 
@@ -134,7 +139,8 @@ Feature: Plaintext key parsing from strings
         | pair     | secp256r1  | secp256r1:C0FFEE00112233445566778899AABBCCDDEEFF00112233445566778899AABBCC                                                                                                                         |
 
     Scenario: Bytes of no NIST curve length are rejected
-      When input is "C0FFEE00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCC0FFEE00112233445566778899AABBCCDDEEFF00112233445566778899AABBCC" typed by its length
+      When input is "C0FFEE00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCC0FFEE00112233445566778899AABBCCDDEEFF00112233445566778899AABBCC"
+      And it is typed by its length
       Then it is rejected
 
   Rule: A KDF prefix fixes the master key type
@@ -224,26 +230,34 @@ Feature: Plaintext key parsing from strings
   Rule: Component keys retain their values
 
     Scenario: Untyped components inherit AES without losing their individual values
-      When a card key set has ENC "default", MAC "aes:505152535455565758595A5B5C5D5E5F" and DEK "606162636465666768696A6B6C6D6E6F"
-      And the card key set is used with SCP03 and KDD 00010203040506070809
-      Then the card key KCVs are ENC 504A77, MAC F2A8DF and DEK D7D0E4
+      Given ENC key is "default"
+      And MAC key is "aes:505152535455565758595A5B5C5D5E5F"
+      And DEK key is "606162636465666768696A6B6C6D6E6F"
+      And SCP is SCP03
+      And KDD is 00010203040506070809
+      Then ENC KCV is 504A77
+      And MAC KCV is F2A8DF
+      And DEK KCV is D7D0E4
 
   Rule: A key is used as what the purpose needs
 
     Scenario Outline: Usable keys
-      When "<input>" is used as <use>
-      Then the key in use is <key>
+      When input is "<input>"
+      And it is used as <use>
+      Then used algorithm is <algorithm>
+      And used kind is <kind>
 
       Examples:
-        | input                                                                                                                              | use               | key           |
-        | aes:default                                                                                                                        | secret-or-public  | AES secret    |
-        | 3des:default                                                                                                                       | secret-or-private | DESede secret |
-        | 0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299 | secret-or-public  | EC public     |
-        | secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721                                                         | secret-or-public  | EC public     |
-        | secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721                                                         | secret-or-private | EC private    |
+        | input                                                                                                                              | use               | algorithm | kind    |
+        | aes:default                                                                                                                        | secret-or-public  | AES       | secret  |
+        | 3des:default                                                                                                                       | secret-or-private | DESede    | secret  |
+        | 0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299 | secret-or-public  | EC        | public  |
+        | secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721                                                         | secret-or-public  | EC        | public  |
+        | secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721                                                         | secret-or-private | EC        | private |
 
     Scenario Outline: Unusable keys
-      When "<input>" is used as <use>
+      When input is "<input>"
+      And it is used as <use>
       Then it is rejected
 
       Examples:
@@ -253,35 +267,58 @@ Feature: Plaintext key parsing from strings
 
   Rule: The environment takes the same keys as the command line
 
-    Scenario Outline: Card keys from the environment
-      When the environment is "<environment>"
-      And the card key set is used with <scp> and KDD 00010203040506070809
-      Then the card key KCVs are ENC <enc>, MAC <mac> and DEK <dek>
+    Scenario: Master key with its KDF
+      Given environment GP_KEY is "emv:default"
+      And SCP is SCP02
+      And KDD is 00010203040506070809
+      Then ENC KCV is C33013
+      And MAC KCV is 6F4CA6
+      And DEK KCV is BB8179
 
-      Examples:
-        | environment                                                                                                  | scp   | enc    | mac    | dek    |
-        | GP_KEY=emv:default                                                                                           | SCP02 | C33013 | 6F4CA6 | BB8179 |
-        | GP_KEY=default GP_KEY_KDF=emv                                                                                | SCP02 | C33013 | 6F4CA6 | BB8179 |
-        | GP_KEY_ENC=default GP_KEY_MAC=505152535455565758595A5B5C5D5E5F GP_KEY_DEK=606162636465666768696A6B6C6D6E6F | SCP03 | 504A77 | F2A8DF | D7D0E4 |
+    Scenario: Master key and KDF apart
+      Given environment GP_KEY is "default"
+      And environment GP_KEY_KDF is "emv"
+      And SCP is SCP02
+      And KDD is 00010203040506070809
+      Then ENC KCV is C33013
+      And MAC KCV is 6F4CA6
+      And DEK KCV is BB8179
 
-    Scenario: Key version from the environment
-      When the environment is "GP_KEY=default GP_KEY_VER=0x30"
-      Then the card key version is 48
+    Scenario: Separate keys
+      Given environment GP_KEY_ENC is "default"
+      And environment GP_KEY_MAC is "505152535455565758595A5B5C5D5E5F"
+      And environment GP_KEY_DEK is "606162636465666768696A6B6C6D6E6F"
+      And SCP is SCP03
+      And KDD is 00010203040506070809
+      Then ENC KCV is 504A77
+      And MAC KCV is F2A8DF
+      And DEK KCV is D7D0E4
 
-    Scenario Outline: Rejected environments
-      When the environment is "<environment>"
-      Then the card key set is rejected
+    Scenario: Key version
+      Given environment GP_KEY is "default"
+      And environment GP_KEY_VER is "0x30"
+      Then card key version is 48
 
-      Examples:
-        | environment                                                                                                                               |
-        | GP_KEY_ENC=default GP_KEY_MAC=default                                                                                                     |
-        | GP_KEY=default GP_KEY_ENC=default GP_KEY_MAC=default GP_KEY_DEK=default                                                                   |
+    Scenario: Separate keys without DEK
+      Given environment GP_KEY_ENC is "default"
+      And environment GP_KEY_MAC is "default"
+      Then card keys are rejected
+
+    Scenario: Master key together with separate keys
+      Given environment GP_KEY is "default"
+      And environment GP_KEY_ENC is "default"
+      And environment GP_KEY_MAC is "default"
+      And environment GP_KEY_DEK is "default"
+      Then card keys are rejected
 
   Rule: The type of a new key set picks its protocol
 
     Scenario Outline: Protocol of a new key set
-      When a card key set has ENC "<key>", MAC "<key>" and DEK "<key>"
-      Then in a <session> session it becomes a <set> key set
+      Given ENC key is "<key>"
+      And MAC key is "<key>"
+      And DEK key is "<key>"
+      And SCP is <session>
+      Then card key protocol is <set>
 
       Examples:
         | key          | session | set   |
@@ -349,13 +386,19 @@ Feature: Plaintext key parsing from strings
         | an Ed25519 public key      | src/test/resources/test-ed25519-pub.pem |
         | a secp256k1 EC PRIVATE KEY | src/test/resources/test-secp256k1.pem   |
 
+    Scenario: Incomplete component keys are rejected
+      Given MAC key is "aes:default"
+      And DEK key is "aes:default"
+      Then card keys are rejected
+
     Scenario Outline: Inconsistent card key sets are rejected
-      When a card key set has ENC "<enc>", MAC "<mac>" and DEK "<dek>"
-      Then the card key set is rejected
+      Given ENC key is "<enc>"
+      And MAC key is "<mac>"
+      And DEK key is "<dek>"
+      Then card keys are rejected
 
       Examples:
         | case       | enc          | mac         | dek         |
-        | incomplete |              | aes:default | aes:default |
         | mixed type | 3des:default | aes:default | aes:default |
 
       Examples: Components can not be diversified
@@ -368,8 +411,9 @@ Feature: Plaintext key parsing from strings
         | longer DEK | aes:default | aes:default | aes:404142434445464748494A4B4C4D4E4F5051525354555657 |
 
     Scenario Outline: A separate KDF must agree with the master key specification
-      When a master key "<key>" is configured with KDF "<kdf>"
-      Then the card key set is rejected
+      Given environment GP_KEY is "<key>"
+      And environment GP_KEY_KDF is "<kdf>"
+      Then card keys are rejected
 
       Examples:
         | case                     | key          | kdf   |

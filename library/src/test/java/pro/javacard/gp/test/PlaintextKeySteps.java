@@ -31,15 +31,17 @@ import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
-import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Locale;
-import java.util.function.Supplier;
-import java.util.stream.Collectors;
+import java.util.Map;
 
 public class PlaintextKeySteps {
+    private final Map<String, String> environment = new HashMap<>();
+    private final Map<String, PlaintextKey> components = new HashMap<>();
+    private SCP scp;
+    private byte[] kdd;
     private PlaintextKey key;
     private Key used;
-    private PlaintextKeys cardKeys;
     private IllegalArgumentException failure;
     private Path file;
 
@@ -57,112 +59,87 @@ public class PlaintextKeySteps {
 
     @When("input is {string}")
     public void inputIs(final String input) {
-        attempt(() -> PlaintextKey.valueOf(input));
+        attempt(() -> key = PlaintextKey.valueOf(input));
     }
 
-    @When("input is {string} as {word}")
-    public void inputIsAs(final String input, final String type) {
-        attempt(() -> PlaintextKey.valueOf(input).as(type));
+    @When("it is typed as {word}")
+    public void itIsTypedAs(final String type) {
+        final var parsed = key();
+        attempt(() -> key = parsed.as(type));
     }
 
-    @When("input is {string} typed by its length")
-    public void inputIsTyped(final String input) {
-        attempt(() -> PlaintextKey.valueOf(input).typed());
+    @When("it is typed by its length")
+    public void itIsTyped() {
+        final var parsed = key();
+        attempt(() -> key = parsed.typed());
     }
 
-    @When("{string} is used as {word}")
-    public void isUsedAs(final String input, final String use) {
-        attempt(() -> {
-            final var parsed = PlaintextKey.valueOf(input);
-            used = switch (use) {
-                case "public" -> parsed.publicKey();
-                case "private" -> parsed.privateKey();
-                case "secret-or-public" -> parsed.secretOrPublic();
-                case "secret-or-private" -> parsed.secretOrPrivate();
-                default -> throw new AssertionError("Unknown use: " + use);
-            };
-            return parsed;
+    @When("it is used as {word}")
+    public void itIsUsedAs(final String use) {
+        final var parsed = key();
+        attempt(() -> used = switch (use) {
+            case "public" -> parsed.publicKey();
+            case "private" -> parsed.privateKey();
+            case "secret-or-public" -> parsed.secretOrPublic();
+            case "secret-or-private" -> parsed.secretOrPrivate();
+            default -> throw new AssertionError("Unknown use: " + use);
         });
     }
 
-    @Then("the key in use is {word} {word}")
-    public void keyIsUsed(final String algorithm, final String kind) {
-        key();
-        Assert.assertEquals(used.getAlgorithm(), algorithm);
-        Assert.assertEquals(used instanceof PublicKey ? "public" : used instanceof PrivateKey ? "private" : "secret", kind);
+    @Then("used algorithm is {word}")
+    public void usedAlgorithmIs(final String algorithm) {
+        Assert.assertEquals(used().getAlgorithm(), algorithm);
     }
 
-    @When("the environment is {string}")
-    public void environmentIs(final String environment) {
-        cardKeys = null;
-        failure = null;
-        try {
-            final var env = Arrays.stream(environment.split(" ")).collect(Collectors.toMap(v -> v.split("=")[0], v -> v.split("=")[1]));
-            cardKeys = PlaintextKeys.fromEnvironment(env, "GP_KEY").orElseThrow(() -> new AssertionError("No keys"));
-        } catch (IllegalArgumentException e) {
-            failure = e;
-        }
+    @Then("used kind is {word}")
+    public void usedKindIs(final String kind) {
+        Assert.assertEquals(used() instanceof PublicKey ? "public" : used() instanceof PrivateKey ? "private" : "secret", kind);
     }
 
-    @Then("the card key version is {int}")
+    @Given("environment {word} is {string}")
+    public void environmentIs(final String name, final String value) {
+        environment.put(name, value);
+    }
+
+    @Given("{word} key is {string}")
+    public void componentIs(final String purpose, final String value) {
+        components.put(purpose, PlaintextKey.valueOf(value));
+    }
+
+    @Given("SCP is {word}")
+    public void scpIs(final String version) {
+        scp = SCP.valueOf(version);
+    }
+
+    @Given("KDD is {word}")
+    public void kddIs(final String hex) {
+        kdd = HexUtils.hex2bin(hex);
+    }
+
+    @Then("card keys are rejected")
+    public void cardKeysRejected() {
+        Assert.assertThrows(IllegalArgumentException.class, this::cardKeys);
+    }
+
+    @Then("card key version is {int}")
     public void cardKeyVersionIs(final int version) {
         Assert.assertEquals(cardKeys().getKeyInfo().getVersion(), version);
     }
 
-    @Then("in a {word} session it becomes a {word} key set")
-    public void becomesKeySet(final String session, final String scp) {
-        Assert.assertEquals(cardKeys().scpFor(SCP.valueOf(session)), SCP.valueOf(scp));
+    @Then("card key protocol is {word}")
+    public void cardKeyProtocolIs(final String protocol) {
+        Assert.assertEquals(cardKeys().scpFor(scp), SCP.valueOf(protocol));
     }
 
-    @When("a card key set has ENC {string}, MAC {string} and DEK {string}")
-    public void cardKeySet(final String enc, final String mac, final String dek) {
-        cardKeys = null;
+    @Then("{word} KCV is {word}")
+    public void kcvIs(final String purpose, final String kcv) {
+        Assert.assertEquals(HexUtils.bin2hex(cardKeys().diversify(scp, kdd).kcv(KeyPurpose.valueOf(purpose))), kcv);
+    }
+
+    private void attempt(final Runnable action) {
         failure = null;
         try {
-            cardKeys = PlaintextKeys.fromKeys(component(enc), component(mac), component(dek));
-        } catch (IllegalArgumentException e) {
-            failure = e;
-        }
-    }
-
-    @When("a master key {string} is configured with KDF {string}")
-    public void masterKeyWithKdf(final String input, final String kdf) {
-        cardKeys = null;
-        failure = null;
-        try {
-            cardKeys = PlaintextKeys.fromMasterKey(PlaintextKey.valueOf(input));
-            cardKeys.setDiversifier(kdf);
-        } catch (IllegalArgumentException e) {
-            failure = e;
-        }
-    }
-
-    @When("the card key set is used with {word} and KDD {word}")
-    public void useCardKeySet(final String scp, final String kdd) {
-        cardKeys = cardKeys().diversify(SCP.valueOf(scp), HexUtils.hex2bin(kdd));
-    }
-
-    @Then("the card key KCVs are ENC {word}, MAC {word} and DEK {word}")
-    public void cardKeyKcvs(final String enc, final String mac, final String dek) {
-        Assert.assertEquals(HexUtils.bin2hex(cardKeys().kcv(KeyPurpose.ENC)), enc, "ENC KCV");
-        Assert.assertEquals(HexUtils.bin2hex(cardKeys().kcv(KeyPurpose.MAC)), mac, "MAC KCV");
-        Assert.assertEquals(HexUtils.bin2hex(cardKeys().kcv(KeyPurpose.DEK)), dek, "DEK KCV");
-    }
-
-    @Then("the card key set is rejected")
-    public void cardKeySetRejected() {
-        Assert.assertNotNull(failure, "Accepted an invalid card key set");
-    }
-
-    private static PlaintextKey component(final String value) {
-        return value.isEmpty() ? null : PlaintextKey.valueOf(value);
-    }
-
-    private void attempt(final Supplier<PlaintextKey> parse) {
-        key = null;
-        failure = null;
-        try {
-            key = parse.get();
+            action.run();
         } catch (final IllegalArgumentException e) {
             failure = e;
         }
@@ -170,7 +147,7 @@ public class PlaintextKeySteps {
 
     @Then("it is rejected")
     public void itIsRejected() {
-        Assert.assertNotNull(failure, "Accepted as " + key);
+        Assert.assertNotNull(failure, "Accepted an invalid input");
     }
 
     @Then("kind is {word}")
@@ -227,11 +204,16 @@ public class PlaintextKeySteps {
         return key;
     }
 
+    private Key used() {
+        key();
+        return used;
+    }
+
     private PlaintextKeys cardKeys() {
-        if (failure != null) {
-            Assert.fail("Card key set failed: " + failure.getMessage(), failure);
+        if (environment.isEmpty()) {
+            return PlaintextKeys.fromKeys(components.get("ENC"), components.get("MAC"), components.get("DEK"));
         }
-        return cardKeys;
+        return PlaintextKeys.fromEnvironment(environment, "GP_KEY").orElseThrow(() -> new AssertionError("No keys"));
     }
 
     private PlaintextKey material() {

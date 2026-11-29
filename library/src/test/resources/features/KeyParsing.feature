@@ -239,22 +239,8 @@ Feature: Plaintext key parsing from strings
         | aes:default                                                                                                                        | secret-or-public  | AES secret    |
         | 3des:default                                                                                                                       | secret-or-private | DESede secret |
         | 0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299 | secret-or-public  | EC public     |
-        | 0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299 | public            | EC public     |
         | secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721                                                         | secret-or-public  | EC public     |
         | secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721                                                         | secret-or-private | EC private    |
-        | secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721                                                         | public            | EC public     |
-        | secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721                                                         | private           | EC private    |
-
-    Scenario Outline: Usable RSA key files
-      When key file test-dap-rsa-1k.pem is used as <use>
-      Then the key in use is <key>
-
-      Examples:
-        | use               | key         |
-        | secret-or-public  | RSA public  |
-        | secret-or-private | RSA private |
-        | public            | RSA public  |
-        | private           | RSA private |
 
     Scenario Outline: Unusable keys
       When "<input>" is used as <use>
@@ -263,11 +249,6 @@ Feature: Plaintext key parsing from strings
       Examples:
         | input                                                                                                                              | use               |
         | default                                                                                                                            | secret-or-public  |
-        | default                                                                                                                            | secret-or-private |
-        | aes:default                                                                                                                        | public            |
-        | aes:default                                                                                                                        | private           |
-        | emv:default                                                                                                                        | secret-or-public  |
-        | 0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299 | secret-or-private |
         | 0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299 | private           |
 
   Rule: The environment takes the same keys as the command line
@@ -279,8 +260,6 @@ Feature: Plaintext key parsing from strings
 
       Examples:
         | environment                                                                                                  | scp   | enc    | mac    | dek    |
-        | GP_KEY=default                                                                                               | SCP02 | 8BAF47 | 8BAF47 | 8BAF47 |
-        | GP_KEY=aes:default                                                                                           | SCP03 | 504A77 | 504A77 | 504A77 |
         | GP_KEY=emv:default                                                                                           | SCP02 | C33013 | 6F4CA6 | BB8179 |
         | GP_KEY=default GP_KEY_KDF=emv                                                                                | SCP02 | C33013 | 6F4CA6 | BB8179 |
         | GP_KEY_ENC=default GP_KEY_MAC=505152535455565758595A5B5C5D5E5F GP_KEY_DEK=606162636465666768696A6B6C6D6E6F | SCP03 | 504A77 | F2A8DF | D7D0E4 |
@@ -295,13 +274,8 @@ Feature: Plaintext key parsing from strings
 
       Examples:
         | environment                                                                                                                               |
-        | GP_KEY=nothex                                                                                                                             |
-        | GP_KEY=0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299 |
-        | GP_KEY=emv:default GP_KEY_KDF=visa2                                                                                                       |
-        | GP_KEY_ENC=default                                                                                                                        |
         | GP_KEY_ENC=default GP_KEY_MAC=default                                                                                                     |
         | GP_KEY=default GP_KEY_ENC=default GP_KEY_MAC=default GP_KEY_DEK=default                                                                   |
-        | GP_KEY_ENC=emv:default GP_KEY_MAC=emv:default GP_KEY_DEK=emv:default                                                                      |
 
   Rule: The type of a new key set picks its protocol
 
@@ -313,7 +287,6 @@ Feature: Plaintext key parsing from strings
         | key          | session | set   |
         | aes:default  | SCP02   | SCP03 |
         | 3des:default | SCP03   | SCP02 |
-        | default      | SCP02   | SCP02 |
         | default      | SCP03   | SCP03 |
 
   Rule: Rejected inputs

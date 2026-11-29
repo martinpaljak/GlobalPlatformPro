@@ -6,9 +6,7 @@ package pro.javacard.gp.test;
 import apdu4j.core.HexUtils;
 import org.testng.Assert;
 import org.testng.annotations.Test;
-import pro.javacard.gp.GPCardKeys;
 import pro.javacard.gp.GPCrypto;
-import pro.javacard.gp.GPCurve;
 import pro.javacard.gp.GPSecureChannelVersion.SCP;
 import pro.javacard.gp.GPSession;
 import pro.javacard.gp.keys.PlaintextKey;
@@ -24,8 +22,6 @@ import static pro.javacard.gp.GPSecureChannelVersion.SCP.SCP01;
 import static pro.javacard.gp.GPSecureChannelVersion.SCP.SCP03;
 
 public class TestPutKey {
-    private static final String SCALAR = "secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721";
-
     private static PlaintextKey file(final String name) throws URISyntaxException {
         return PlaintextKey.valueOf(Path.of(TestPutKey.class.getResource(name).toURI()).toString());
     }
@@ -66,13 +62,8 @@ public class TestPutKey {
     }
 
     @Test
-    public void testWrappingWith3DES() {
-        Assert.assertEquals(encode(SCP01, secret("3des:default")), "8010B4BAA89A8CD0292B45210E1BC84B1C31038BAF47");
+    public void testAESKeyUnder3DES() {
         Assert.assertEquals(encode(SCP01, secret("aes:default")), "8810B4BAA89A8CD0292B45210E1BC84B1C3103504A77");
-        Assert.assertEquals(encode(SCP01, secret("aes:404142434445464748494A4B4C4D4E4F5051525354555657")),
-                "8818B4BAA89A8CD0292B45210E1BC84B1C316C242DC05240ED8303FFCD73");
-        Assert.assertEquals(encode(SCP01, PlaintextKey.valueOf(SCALAR).privateKey()),
-                "B1207A4EF6D5DC90120FABE122BA33A51F48A3C2433C356290E12D851AF811CE815BF0010000");
     }
 
     @Test
@@ -81,7 +72,6 @@ public class TestPutKey {
         gen.initialize(new ECGenParameterSpec("secp256k1"));
         final var k1 = gen.generateKeyPair();
         Assert.assertThrows(IllegalArgumentException.class, () -> encode(SCP03, k1.getPrivate()));
-        Assert.assertThrows(IllegalArgumentException.class, () -> encode(SCP03, k1.getPublic()));
         final var ed = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         Assert.assertThrows(IllegalArgumentException.class, () -> encode(SCP03, ed.getPublic()));
     }

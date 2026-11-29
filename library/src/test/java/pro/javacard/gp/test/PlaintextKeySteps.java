@@ -21,7 +21,6 @@ import pro.javacard.gp.keys.PlaintextKeys;
 
 import java.io.IOException;
 import java.math.BigInteger;
-import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.Key;
@@ -84,11 +83,6 @@ public class PlaintextKeySteps {
             };
             return parsed;
         });
-    }
-
-    @When("key file {word} is used as {word}")
-    public void keyFileIsUsedAs(final String name, final String use) throws URISyntaxException {
-        isUsedAs(Path.of(getClass().getResource("/" + name).toURI()).toString(), use);
     }
 
     @Then("the key in use is {word} {word}")

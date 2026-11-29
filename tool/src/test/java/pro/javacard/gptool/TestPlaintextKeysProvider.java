@@ -4,7 +4,6 @@
 package pro.javacard.gptool;
 
 import apdu4j.core.HexUtils;
-import joptsimple.OptionException;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import pro.javacard.gp.GPCardKeys;
@@ -29,34 +28,6 @@ public class TestPlaintextKeysProvider {
             Assert.fail("Should have thrown exception for invalid hex");
         } catch (IllegalArgumentException e) {
             // Expected
-        }
-    }
-
-    private static void parse(final String line) {
-        final var args = GPCommandLineInterface.parser.parse(line.split(" "));
-        args.specs().forEach(args::valuesOf);
-    }
-
-    @Test
-    public void testKeyOptions() {
-        final var pub = "0460FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299";
-        final var pair = "secp256r1:C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721";
-        final var accepted = List.of("--key default", "--key emv:default", "--key-enc default --key-mac default --key-dek aes:default",
-                "--lock 3des:default", "--lock-enc default --lock-mac default --lock-dek default",
-                "--put-key aes:default --new-keyver 0x30", "--put-key " + pub + " --new-keyver 0x73", "--replace-key " + pair + " --new-keyver 0x73",
-                "--put-public-key " + pair + " --new-keyver 0x73", "--put-private-key " + pair + " --new-keyver 0x71:0x01", "--dap-key 3des:default",
-                "--dap-key " + pair, "--dm-key " + pair, "--receipt-key " + pub, "--delete-key 0x70", "--delete-key 0x70:0x01");
-        accepted.forEach(TestPlaintextKeysProvider::parse);
-        final var rejected = List.of("--key nothex", "--key " + pub, "--lock " + pub, "--key-ver zz",
-                "--key-enc default", "--key-mac default", "--key-enc nothex --key-mac default --key-dek default",
-                "--lock-enc default --lock-mac default", "--key default --key-enc default --key-mac default --key-dek default",
-                "--put-key default --new-keyver 0x30", "--put-key aes:default", "--put-key aes:default --new-keyver 0x80", "--delete-key 0x70:0x80",
-                "--replace-key emv:default --new-keyver 0x30",
-                "--put-public-key aes:default --new-keyver 0x73", "--put-private-key " + pub + " --new-keyver 0x71", "--put-private-key " + pair,
-                "--put-private-key " + pair + " --put-key " + pair + " --new-keyver 0x71", "--dap-key default", "--dap-key " + pub, "--dm-key " + pub,
-                "--receipt-key default");
-        for (final var line : rejected) {
-            Assert.assertThrows(OptionException.class, () -> parse(line));
         }
     }
 

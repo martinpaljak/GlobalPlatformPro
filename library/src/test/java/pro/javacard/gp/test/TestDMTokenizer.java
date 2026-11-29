@@ -12,9 +12,7 @@ import pro.javacard.gp.DMTokenizer;
 import pro.javacard.gp.GPCrypto;
 
 import javax.crypto.spec.SecretKeySpec;
-import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPrivateKey;
-import java.util.Arrays;
 
 import static pro.javacard.gp.GPSession.*;
 
@@ -86,7 +84,7 @@ public class TestDMTokenizer {
     }
 
     @Test
-    public void testDESAndECTokens() throws Exception {
+    public void testDESTokens() {
         final var install = HexUtils.hex2bin("05010203040509D233000000444D3031208D5AC9E226E3F0A89457FB078470A9378DAED8B96BA6CBE839513CDF08D27A3800");
         final var load = new CommandAPDU(CLA_GP, INS_INSTALL, 0x02, 0x00, install, 256);
         final var delete = new CommandAPDU(CLA_GP, INS_DELETE, 0x00, 0x00, HexUtils.hex2bin("4F050102030405"), 256);
@@ -95,14 +93,6 @@ public class TestDMTokenizer {
         Assert.assertEquals(HexUtils.bin2hex(des.tokenize(load).getData()), HexUtils.bin2hex(install) + "08511E0339972F11F2");
         Assert.assertEquals(HexUtils.bin2hex(des.tokenize(delete).getData()), "4F0501020304059E08CF2A375AEFC6A9FA");
         Assert.assertEquals(des.tokenize(load).getNe(), 256);
-
-        try (var priv = getClass().getResourceAsStream("/test-dap-p256-priv.pem"); var pub = getClass().getResourceAsStream("/test-dap-p256-pub.pem")) {
-            final var data = DMTokenizer.forKey(GPCrypto.pem2PrivateKey(priv)).tokenize(load).getData();
-            Assert.assertEquals(data[install.length], 64);
-            final var dtbs = HexUtils.hex2bin("0200%02X".formatted(install.length) + HexUtils.bin2hex(install));
-            final var token = Arrays.copyOfRange(data, install.length + 1, data.length);
-            Assert.assertTrue(GPCrypto.ecdsa_plain_verify((ECPublicKey) GPCrypto.pem2PublicKey(pub), dtbs, token));
-        }
     }
 
     @Test

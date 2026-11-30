@@ -11,6 +11,7 @@ import pro.javacard.gp.GPRegistryEntry.Privilege;
 import pro.javacard.gp.data.BitField;
 
 import java.util.EnumSet;
+import java.util.List;
 
 public class TestBitField {
 
@@ -33,7 +34,7 @@ public class TestBitField {
 
     @Test
     public void testRoundTrip() {
-        final var v = HexUtils.hex2bin("9EFE80");
+        final var v = HexUtils.hex2bin("9EFE84");
         final var privs = BitField.parse(Privilege.class, v, 1, 3);
         final byte[] encoded = BitField.encode(privs, 3);
         Assert.assertEquals(encoded, v);
@@ -45,16 +46,19 @@ public class TestBitField {
         BitField.parse(Privilege.class, v, 1, 3);
     }
 
-    @Test(expectedExceptions = IllegalArgumentException.class)
-    public void testRfuBitsThrow() {
-        // RFU is byte_mask(2, 0x07) - all 3 bits must be set to trigger RFU match
-        final var v = HexUtils.hex2bin("800007");
-        BitField.parse(Privilege.class, v, 1, 3);
+    @Test
+    public void testRfuBits() {
+        for (var v : List.of("800001", "800002", "800003", "800007")) {
+            final var privs = BitField.parse(Privilege.class, HexUtils.hex2bin(v), 1, 3);
+            Assert.assertTrue(privs.contains(Privilege.RFU));
+            Assert.assertThrows(IllegalArgumentException.class, () -> BitField.encode(privs, 3));
+        }
+        Assert.assertEquals(BitField.parse(GPData.SIGNATURE.class, HexUtils.hex2bin("0004")), EnumSet.of(GPData.SIGNATURE.SM2));
+        Assert.assertEquals(BitField.parse(GPData.SIGNATURE.class, HexUtils.hex2bin("0008")), EnumSet.of(GPData.SIGNATURE.RFU));
     }
 
     @Test
     public void testLaxParseNoLengthCheck() {
-        // parse without length constraints (lax mode, no RFU check)
         final var v = HexUtils.hex2bin("80");
         final var privs = BitField.parse(Privilege.class, v);
         Assert.assertTrue(privs.contains(Privilege.SecurityDomain));

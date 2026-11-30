@@ -178,7 +178,9 @@ public final class GPData {
         // Second byte
         ECCP512_SHA512(byte_mask(1, 0x01)),
         ECCP521_SHA512(byte_mask(1, 0x02)),
-        RFU(new Def.RFU(byte_mask(1, 0xFC)));
+        // GPC 2.4 Table H-10
+        SM2(byte_mask(1, 0x04)),
+        RFU(new Def.RFU(byte_mask(1, 0xF8)));
 
         private final BitField.Def def;
 
@@ -296,6 +298,7 @@ public final class GPData {
             caps.find(0x83).map(t -> "Supported LFDB hash: " + LFDBH.fromBytes(t.value()).stream().map(LFDBH::toString).collect(Collectors.joining(", ")))
                     .ifPresent(System.out::println);
             caps.find(0x84).map(t -> "Supported LFDB encryption ciphers: " + describe(LFDB_ENCRYPTION.class, t.value())).ifPresent(System.out::println);
+            // XXX: some cards return one byte per cipher in 85, 86 and 87 instead of a bitmap
             caps.find(0x85).map(t -> "Supported Token Verification ciphers: " + describe(SIGNATURE.class, t.value())).ifPresent(System.out::println);
             caps.find(0x86).map(t -> "Supported Receipt Generation ciphers: " + describe(SIGNATURE.class, t.value())).ifPresent(System.out::println);
             caps.find(0x87).map(t -> "Supported DAP Verification ciphers: " + describe(SIGNATURE.class, t.value())).ifPresent(System.out::println);

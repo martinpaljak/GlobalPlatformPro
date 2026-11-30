@@ -20,7 +20,6 @@ public interface BitField<T extends Enum<T> & BitField<T>> {
 
     Logger log = LoggerFactory.getLogger(BitField.class);
 
-    // Parse bytes, throw if RFU bits are set
     static <T extends Enum<T> & BitField<T>> Set<T> parse(Class<T> clazz, byte[] bytes, int... validLengths) {
         if (validLengths.length > 0) {
             final var valid = Arrays.stream(validLengths).anyMatch(l -> l == bytes.length);
@@ -29,14 +28,7 @@ public interface BitField<T extends Enum<T> & BitField<T>> {
                         Arrays.toString(validLengths) + " bytes: " + HexUtils.bin2hex(bytes));
             }
         }
-        final var r = parse(clazz, bytes);
-        // Check for RFU
-        for (var e : r) {
-            if (e.def() instanceof Def.RFU) {
-                throw new IllegalArgumentException("RFU bits set in " + clazz.getSimpleName() + ": " + HexUtils.bin2hex(bytes));
-            }
-        }
-        return r;
+        return parse(clazz, bytes);
     }
 
     // Encode to bytes with fixed length
@@ -65,7 +57,7 @@ public interface BitField<T extends Enum<T> & BitField<T>> {
             }
             return (bytes[byteMask.n()] & byteMask.mask()) == byteMask.mask();
         } else if (f instanceof Def.RFU rfu) {
-            return has(bytes, rfu.def(), true);
+            return rfu.def().n() < bytes.length && (bytes[rfu.def().n()] & rfu.def().mask()) != 0;
         }
         return false;
     }
@@ -164,7 +156,7 @@ public interface BitField<T extends Enum<T> & BitField<T>> {
         return bits((byte) ((nthByte - 1) * 8 + (8 - bit)));
     }
 
-    static Def byte_mask(int n, int mask) {
+    static Def.ByteMask byte_mask(int n, int mask) {
         return new Def.ByteMask((byte) n, (byte) (mask & 0xFF));
     }
 
@@ -215,6 +207,6 @@ public interface BitField<T extends Enum<T> & BitField<T>> {
         record ByteMask(byte n, byte mask) implements Def {}
 
         // Special type for bits that MUST NOT be set.
-        record RFU(Def def) implements Def {}
+        record RFU(ByteMask def) implements Def {}
     }
 }

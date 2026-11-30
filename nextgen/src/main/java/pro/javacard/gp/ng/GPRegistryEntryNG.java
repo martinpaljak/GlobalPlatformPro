@@ -356,7 +356,9 @@ public record GPRegistryEntryNG(
         ContactlessActivation(byte_mask(2, 0x20)),
         ContactlessSelfActivation(byte_mask(2, 0x10)),
         PrivacyTrusted(byte_mask(2, 0x8)),
-        RFU(new Def.RFU(byte_mask(2, 0x7)));
+        // GPC 2.4 Table 11-9
+        SelfRemoval(byte_mask(2, 0x4)),
+        RFU(new Def.RFU(byte_mask(2, 0x3)));
 
         private final Def def;
 

@@ -127,7 +127,7 @@ public interface BitField<T extends Enum<T> & BitField<T>> {
     }
 
     static boolean get_bit(byte bit, byte[] bytes) {
-        return set_bit(bytes, (short) 0, bit);
+        return get_bit(bytes, (short) 0, bit);
     }
 
     // JC variants

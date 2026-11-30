@@ -87,6 +87,8 @@ public class TestBitField {
         final byte[] v = new byte[] { (byte) 0x80 };
         final var privs = BitField.parse(Privilege.class, v, 1, 3);
         Assert.assertTrue(privs.contains(Privilege.SecurityDomain));
+        Assert.assertFalse(BitField.has(v, BitField.bit(1), false));
+        Assert.assertFalse(BitField.has(v, BitField.bit(1), false));
     }
 
     @Test
